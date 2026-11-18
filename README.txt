@@ -1,0 +1,50 @@
+11/10/2026
+  - ran check_and_align_genenames_v2.R to perform quantile normalization on OTAv3 datasets and to harmonize the gene names.  The output is in OTAv2_aligned. 
+  
+> nohup Rscript scripts/check_and_align_genenames_v2.R > check_and_align_genenames_11092026.log 2>&1 &
+
+10/29/2026
+
+Starting from data used to create OTAv1, which is at /LJ/CompBio2/share/work/wenj18/LJ_projects2/DataMining/OTA/202508.OTAv1/0.data
+
+Combined old Tempus data with new Tempus.  
+First, combined the three new Tempus datasets Pfizer_Pancan_KRASi, Pfizer_spatial-pilot-q126, and Pfizer_UT_2026 (found at /LJ/CompBio2/share/data/omics/TEMPUS).  This is done in combine_tempus_2026.R. 
+The gene names are standardized and all data is quantile normalized with the 
+1. check_and_align_genenames.R
+2. quantile_normalize_OTAv1_std.R.  
+
+Then the new Tempus data is combined with the old Tempus data in combine_tempus_qn.R.  Here there are 483 duplicate samples from Tempus_UT, which are removed from the old data and kept in the new. 
+
+Output from check_and_align_genenames.R (applied to OTAv1 data)
+
+Before standardization: 59337 unique genes; 16690 in all datasets; 58388 in >=2 datasets
+                B7H4  C3V3 ChampionPDX CPTAC   PRC PRC25Q1_hg38 TcgaTargetGTEX Tempus
+B7H4           19881 19168       17811 19373 19377        19353          19236  17230
+C3V3           19168 19205       17678 19174 19179        19161          19048  17130
+ChampionPDX    17811 17678       18207 18043 18069        18087          18030  16931
+CPTAC          19373 19174       18043 41237 40807        41116          40404  17294
+PRC            19377 19179       18069 40807 58297        57985          40104  17312
+PRC25Q1_hg38   19353 19161       18087 41116 57985        58296          40404  17321
+TcgaTargetGTEX 19236 19048       18030 40404 40104        40404          40404  17286
+Tempus         17230 17130       16931 17294 17312        17321          17286  17364
+
+After standardization: 59222 unique genes; 16701 in all datasets; 58328 in >=2 datasets
+                B7H4  C3V3 ChampionPDX CPTAC   PRC PRC25Q1_hg38 TcgaTargetGTEX Tempus
+B7H4           19880 19167       17838 19392 19377        19372          19255  17241
+C3V3           19167 19204       17706 19187 19179        19175          19061  17141
+ChampionPDX    17838 17706       18179 18062 18096        18101          18047  16929
+CPTAC          19392 19187       18062 41233 40846        41112          40400  17302
+PRC            19377 19179       18096 40846 58269        57997          40143  17324
+PRC25Q1_hg38   19372 19175       18101 41112 57997        58265          40400  17328
+TcgaTargetGTEX 19255 19061       18047 40400 40143        40400          40400  17293
+Tempus         17241 17141       16929 17302 17324        17328          17293  17362
+
+These are the files being standardized: 
+[1] "Z:/work/wenj18/LJ_projects2/DataMining/OTA/202508.OTAv1/0.data/0.1.B7H4_log2TPM_mat.RData"          
+[2] "Z:/work/wenj18/LJ_projects2/DataMining/OTA/202508.OTAv1/0.data/0.1.C3V3_log2TPM_mat.RData"          
+[3] "Z:/work/wenj18/LJ_projects2/DataMining/OTA/202508.OTAv1/0.data/0.1.ChampionPDX_log2TPM_mat.RData"   
+[4] "Z:/work/wenj18/LJ_projects2/DataMining/OTA/202508.OTAv1/0.data/0.1.CPTAC_log2TPM_mat.RData"         
+[5] "Z:/work/wenj18/LJ_projects2/DataMining/OTA/202508.OTAv1/0.data/0.1.PRC2023Q4_log2TPM_mat.RData"     
+[6] "Z:/work/wenj18/LJ_projects2/DataMining/OTA/202508.OTAv1/0.data/0.1.PRC25Q1_log2TPM_mat.RData"       
+[7] "Z:/work/wenj18/LJ_projects2/DataMining/OTA/202508.OTAv1/0.data/0.1.TcgaTargetGTEX_log2TPM_mat.RData"
+[8] "Z:/work/wenj18/LJ_projects2/DataMining/OTA/202508.OTAv1/0.data/0.1.Tempus_log2TPM_mat.RData"      
