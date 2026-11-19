@@ -15,106 +15,29 @@
 # Run from OTAv3_data after align_metadata.R: Rscript scripts/compare_duplicate_samples.R [expr_dir]
 # (default OTAv3_qn_ref).
 
-library(data.table)
-library(readxl)
+source("scripts/otav3_common.R")
 
 args <- commandArgs(trailingOnly = TRUE)
-expr_dir <- if (length(args) >= 1) args[1] else "OTAv3_qn_ref"
+expr_dir <- if (length(args) >= 1) args[1] else default_expr_dir
 
-sources_file <- "otav3_data_sources.xlsx"
-genemap_dir <- "OTAv3_genemaps"
-sample_meta_file <- "OTAv3_metadata/summary_files/OTAv3_sample_metadata.tsv"
-out_file <- "OTAv3_metadata/summary_files/duplicated_sample_expression.tsv"
-summary_file <- "OTAv3_metadata/summary_files/duplicated_sample_expression_summary.tsv"
+sample_meta_file <- file.path(metadata_summary_dir, "OTAv3_sample_metadata.tsv")
+out_file <- file.path(metadata_summary_dir, "duplicated_sample_expression.tsv")
+summary_file <- file.path(metadata_summary_dir, "duplicated_sample_expression_summary.tsv")
 tol <- 1e-6
 
-# ---- Readers (as in qn_from_genemaps.R) ----
-resolve_path <- function(p) {
-  if (file.exists(p)) return(p)
-  hit <- list.files(dirname(p), full.names = TRUE)
-  hit <- hit[tolower(basename(hit)) == tolower(basename(p))]
-  if (length(hit) == 1) return(hit)
-  stop("file not found: ", p)
-}
-
-read_text <- function(path, transpose = FALSE, col_pattern = NULL) {
-  sel <- NULL
-  if (!is.null(col_pattern)) {
-    hdr <- names(fread(path, nrows = 0))
-    sel <- c(hdr[1], grep(col_pattern, hdr, value = TRUE))
-  }
-  d <- fread(path, select = sel, data.table = FALSE, check.names = FALSE, showProgress = FALSE)
-  d$Entrez_Gene_Id <- NULL
-  is_val <- vapply(d, function(x) is.numeric(x) || is.logical(x), logical(1))
-  n_annot <- match(TRUE, is_val) - 1
-  if (is.na(n_annot) || n_annot < 1 || !all(is_val[-seq_len(n_annot)]))
-    stop("Cannot separate annotation and numeric columns in ", path)
-  m <- as.matrix(d[, -seq_len(n_annot), drop = FALSE])
-  storage.mode(m) <- "double"
-  if (transpose) {
-    rownames(m) <- d[[1]]
-    m <- t(m)
-  }
-  m
-}
-
-read_rdata <- function(path, obj_names = NULL) {
-  e <- new.env()
-  load(path, envir = e)
-  if (is.null(obj_names)) obj_names <- ls(e)
-  do.call(cbind, lapply(obj_names, function(o) as.matrix(e[[o]])))
-}
-
-to_log2tpm1 <- function(x, units) {
-  u <- tolower(gsub("\\s", "", units))
-  if (is.na(u)) stop("no units given; set Preferred Expression Version or a units override")
-  if (grepl("log2?\\(tpm\\+1\\)", u)) return(x)
-  if (u == "log2(tpm+0.001)") return(log2(pmax(2^x - 0.001, 0) + 1))
-  if (u %in% c("tpm", "lineartpm", "cpm")) return(log2(x + 1))
-  if (u == "log2cpm") return(log2(2^x + 1))
-  stop("unknown units: ", units)
-}
-
-# Reading options from source_opts in qn_from_genemaps.R (keep is not needed: samples are picked by ID)
-prc_objects <- c("TPM_all_hg38", "TPM_all_xeno")
-source_opts <- list(
-  "DMC26Q3 cell line" = list(transpose = TRUE),
-  "DMC26Q3 organoid"  = list(transpose = TRUE),
-  "GTEX"              = list(col_pattern = "^GTEX-"),
-  "PRC26Q1_CDX"       = list(objects = prc_objects),
-  "PRC26Q1_PDX"       = list(objects = prc_objects),
-  "PRC26Q1_celline"   = list(objects = prc_objects),
-  "PRC26Q1_patient"   = list(objects = prc_objects),
-  "HCMI organoid"     = list(objects = "hcmi_tpmqn", units = "log2(TPM+1)"),
-  "HCMI patient"      = list(objects = "hcmi_tpmqn", units = "log2(TPM+1)"),
-  "HCMI cell line"    = list(objects = "hcmi_tpmqn", units = "log2(TPM+1)")
-)
-
-load_obj <- function(f, obj) {
-  e <- new.env()
-  load(f, envir = e)
-  e[[obj]]
-}
-
-# Raw values (samples x standardized genes) of the given samples
+# Raw values (samples x standardized genes) of the given samples. Samples are picked by ID, so
+# source_opts$keep is not needed.
 read_raw <- function(row, samples) {
   ds <- row[["Data Source Name"]]
-  opts <- source_opts[[ds]]
   path <- resolve_path(row[["Expression Path"]])
-  m <- if (grepl("\\.rdata$", path, ignore.case = TRUE)) read_rdata(path, opts$objects)
-       else read_text(path, isTRUE(opts$transpose), opts$col_pattern)
-  gene_map <- load_obj(file.path(genemap_dir, paste0(out_name(ds), "_genemap.Rdata")), "gene_map")
+  if (is.na(path)) stop("file not found: ", row[["Expression Path"]])
+  m <- read_source(path, source_opts[[ds]])$mat
+  gene_map <- load_gene_map(row)
   if (nrow(gene_map) != nrow(m)) stop(ds, ": gene map has ", nrow(gene_map), " genes but the file has ", nrow(m))
   colnames(m) <- trimws(colnames(m))
-  std <- gene_map$std
-  ord <- order(std, -rowMeans(m, na.rm = TRUE))
-  keep <- ord[!duplicated(std[ord]) & !is.na(std[ord]) & std[ord] != ""]
-  m <- m[keep, colnames(m) %in% samples, drop = FALSE]
-  rownames(m) <- std[keep]
-  t(m)
+  x <- collapse_genes(m, gene_map$std)
+  x[rownames(x) %in% samples, !is.na(colnames(x)) & colnames(x) != "", drop = FALSE]
 }
-
-out_name <- function(ds) gsub("[^A-Za-z0-9._-]+", "_", ds)
 
 # ---- Duplicated sample IDs ----
 sample_meta <- fread(sample_meta_file, select = c("sample_id", "data_source"), colClasses = "character",
@@ -129,15 +52,15 @@ dup_sources <- unique(dup$data_source)
 message(length(dup_ids), " sample IDs in more than one of: ", paste(dup_sources, collapse = ", "))
 
 # ---- Expression of the duplicated samples in each source ----
-sources <- as.data.frame(read_excel(sources_file), check.names = FALSE)
+sources <- read_sources()
 expr <- list()
 for (ds in dup_sources) {
   message("== ", ds)
   row <- sources[match(ds, sources[["Data Source Name"]]), ]
   samples <- dup$sample_id[dup$data_source == ds]
   raw <- read_raw(row, samples)
-  units <- if (!is.null(source_opts[[ds]]$units)) source_opts[[ds]]$units else row[["Preferred Expression Version"]]
-  qn <- load_obj(file.path(expr_dir, paste0(out_name(ds), "_aligned.Rdata")), "expr_qn")
+  units <- source_units(row)
+  qn <- load_rdata_obj(rdata_file(expr_dir, row, "_aligned.Rdata"), "expr_qn")
   qn <- qn[rownames(qn) %in% samples, , drop = FALSE]
   message("  ", nrow(raw), " of ", length(samples), " samples in the raw file (units '", units, "'), ",
           nrow(qn), " in expr_qn")

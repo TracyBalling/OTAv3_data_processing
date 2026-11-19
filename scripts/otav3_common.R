@@ -1,0 +1,262 @@
+# Settings and functions shared by the OTAv3 scripts. Each script sources this first:
+#   source("scripts/otav3_common.R")
+# Paths are relative to OTAv3_data, which the scripts are run from.
+# Output directories keep summary tables in <dir>/summary_files and per-source Rdata files in
+# <dir>/green (green and orange data sources) or <dir>/red, from the spreadsheet's Pfizer privacy category.
+
+library(data.table)
+library(readxl)
+
+# ---- Files and directories ----
+summary_subdir <- function(dir) file.path(dir, "summary_files")
+
+sources_file <- "otav3_data_sources.xlsx"
+# Downloaded from https://www.genenames.org/download/archive/ on 10/29/2026
+hgnc_file <- "hgnc_complete_set_2026-10-29.txt"
+target_file <- "2.0.QantileNorm_target_distribution.csv"
+# <Data Source Name>_genemap.Rdata from align_genenames_v2.R
+genemap_dir <- "OTAv3_genemaps"
+# Per-gene dataset membership from examine_gene_union.R; in_any_ref picks the "ref" QN genes
+ref_genes_file <- file.path(summary_subdir(genemap_dir), "gene_dataset_membership.tsv")
+# <Data Source Name>_aligned.Rdata from qn_from_genemaps.R used by the downstream scripts
+default_expr_dir <- "OTAv3_qn_ref"
+metadata_dir <- "OTAv3_metadata"
+metadata_summary_dir <- summary_subdir(metadata_dir)
+
+dmc_master_file <- "/LJ/CompBio2/share/data/omics/Cancer_Cell_Compendium_v3/Master_table/Master_cellline.v20261106.csv"
+hcmi_meta_file <- "/LJ/CompBio2/share/data/omics/HCMI/OTA_HCMI_sample_metadata.tsv"
+otav2_meta_file <- "/LJ/CompBio2/share/data/omics/OTAv2/OTAv2_sample_metadata_20260320.csv"
+xenostart_meta_file <- "/LJ/CompBio2/share/data/omics/XenoSTART/v20210305/metadata/XenoSTART XPDX Annotation Table.v20220525.xlsx"
+b7h4_rna_map_file <- "/LJ/CompBio2/share/data/omics/OTAv3/0.rawdata/SGN-B7H4/SGN-B7H4__RNAseq_Mapping_final_20250513_20250707_ENCRYPT.tsv"
+herranz_meta_file <- "/LJ/CompBio2/share/data/omics/OTAv3/0.rawdata/HerranzOrs2026_Organoid_RNAseq/HerranzOrs2026_organoid_sample_metadata.tsv"
+
+# Reference datasets (file names, see safe_name); genes in any of them are the "ref" QN genes
+ref_datasets <- c("Tempus_PanCan_2026", "TCGATarget", "DMC26Q3_organoid", "DMC26Q3_cell_line")
+n_cores <- 8
+
+# "SYMBOL(ENSG...)" gene IDs (CrownBio)
+pair_re <- "^(.+)\\((ENSG[0-9]+(\\.[0-9]+)?(_PAR_Y)?)\\)$"
+
+# ---- Data sources ----
+read_sources <- function() as.data.frame(read_excel(sources_file), check.names = FALSE)
+
+# Data source name as used in file names (<name>_genemap.Rdata, <name>_aligned.Rdata, ...)
+safe_name <- function(ds) gsub("[^A-Za-z0-9._-]+", "_", ds)
+
+# Pfizer privacy category (spreadsheet column) -> Rdata subdirectory
+privacy_col <- "Pfizer pivacy category?"
+privacy_dirs <- c(green = "green", orange = "green", red = "red")
+
+privacy_dir <- function(dir, category) {
+  sub <- unname(privacy_dirs[tolower(trimws(category))])
+  if (is.na(sub)) stop("unknown Pfizer privacy category: ", category)
+  file.path(dir, sub)
+}
+
+# Rdata file of a data source (row is its spreadsheet row): <dir>/<green|red>/<name><suffix>
+rdata_file <- function(dir, row, suffix) {
+  file.path(privacy_dir(dir, row[[privacy_col]]), paste0(safe_name(row[["Data Source Name"]]), suffix))
+}
+
+# Rdata files matching pattern in all privacy subdirectories of dir
+list_rdata_files <- function(dir, pattern) {
+  list.files(file.path(dir, unique(privacy_dirs)), pattern = pattern, full.names = TRUE)
+}
+
+create_output_dirs <- function(dir) {
+  for (d in c(file.path(dir, unique(privacy_dirs)), summary_subdir(dir)))
+    dir.create(d, showWarnings = FALSE, recursive = TRUE)
+}
+
+load_rdata_obj <- function(f, obj) {
+  e <- new.env()
+  load(f, envir = e)
+  e[[obj]]
+}
+
+load_gene_map <- function(row) {
+  f <- rdata_file(genemap_dir, row, "_genemap.Rdata")
+  if (!file.exists(f)) stop("no gene map: ", f)
+  load_rdata_obj(f, "gene_map")
+}
+
+# ---- Readers: each returns mat (genes x samples), annot (gene annotation columns), env (RData only) ----
+
+# The spreadsheet sometimes differs from the file name only by case (.Rdata vs .RData)
+resolve_path <- function(p) {
+  if (file.exists(p)) return(p)
+  hit <- list.files(dirname(p), full.names = TRUE)
+  hit <- hit[tolower(basename(hit)) == tolower(basename(p))]
+  if (length(hit) == 1) {
+    message("  using ", hit, " (case differs from spreadsheet)")
+    return(hit)
+  }
+  NA_character_
+}
+
+# Leading non-numeric columns are annotation (gene IDs, or sample IDs if transpose); the rest are values.
+# col_pattern keeps only matching sample columns at read time (for the 8.4G TcgaTargetGtex file).
+read_text <- function(path, transpose = FALSE, col_pattern = NULL) {
+  sel <- NULL
+  if (!is.null(col_pattern)) {
+    hdr <- names(fread(path, nrows = 0))
+    sel <- c(hdr[1], grep(col_pattern, hdr, value = TRUE))
+  }
+  d <- fread(path, select = sel, data.table = FALSE, check.names = FALSE, showProgress = FALSE)
+  d$Entrez_Gene_Id <- NULL
+  is_val <- vapply(d, function(x) is.numeric(x) || is.logical(x), logical(1))
+  n_annot <- match(TRUE, is_val) - 1
+  if (is.na(n_annot) || n_annot < 1 || !all(is_val[-seq_len(n_annot)]))
+    stop("Cannot separate annotation and numeric columns in ", path)
+  m <- as.matrix(d[, -seq_len(n_annot), drop = FALSE])
+  storage.mode(m) <- "double"
+  annot <- d[, seq_len(n_annot), drop = FALSE]
+  if (transpose) {
+    if (n_annot != 1) stop("Expected one sample ID column in ", path)
+    rownames(m) <- annot[[1]]
+    m <- t(m)
+    annot <- data.frame(gene = rownames(m), stringsAsFactors = FALSE)
+  }
+  list(mat = m, annot = annot)
+}
+
+# obj_names are genes x samples matrices/data frames with identical rows; they are cbind-ed.
+read_rdata <- function(path, obj_names = NULL) {
+  e <- new.env()
+  load(path, envir = e)
+  if (is.null(obj_names)) obj_names <- ls(e)
+  if (length(obj_names) == 0 || !all(obj_names %in% ls(e)))
+    stop("Objects not found in ", path, ": ", paste(obj_names, collapse = ", "))
+  mats <- lapply(obj_names, function(o) as.matrix(get(o, envir = e)))
+  genes <- rownames(mats[[1]])
+  if (!all(vapply(mats, function(m) identical(rownames(m), genes), logical(1))))
+    stop("Gene rows differ between objects in ", path)
+  rm(list = obj_names, envir = e)
+  list(mat = do.call(cbind, mats), annot = data.frame(gene = genes, stringsAsFactors = FALSE), env = e)
+}
+
+read_source <- function(path, opts) {
+  if (grepl("\\.rdata$", path, ignore.case = TRUE)) read_rdata(path, opts$objects)
+  else read_text(path, isTRUE(opts$transpose), opts$col_pattern)
+}
+
+# ---- Per-source options ----
+# transpose: file is samples x genes. col_pattern: sample columns to read. objects: RData objects to use.
+# keep: function(samples, src) -> logical, selects this row's samples when files are shared.
+# units: overrides the spreadsheet's Preferred Expression Version.
+dmc_keep <- function(model_type) function(samples, src) {
+  cm <- read.csv(dmc_master_file, colClasses = "character")
+  cm$ModelType[match(samples, cm$PfizerName)] %in% model_type
+}
+prc_keep <- function(species, tissue = NULL) function(samples, src) {
+  ss <- src$env$sample_summary[samples, , drop = FALSE]
+  ss$Species.Strains.Hosts %in% species & (if (is.null(tissue)) TRUE else ss$Tissue %in% tissue)
+}
+hcmi_keep <- function(type_pattern) function(samples, src) {
+  meta <- read.delim(hcmi_meta_file, check.names = FALSE, colClasses = "character")
+  meta <- meta[match(samples, rownames(meta)), ]
+  meta$cohort %in% "HCMI-CMDC" & grepl(type_pattern, meta$type)
+}
+prc_objects <- c("TPM_all_hg38", "TPM_all_xeno")
+
+source_opts <- list(
+  "DMC26Q3 cell line" = list(transpose = TRUE, keep = dmc_keep("Cell Line")),
+  "DMC26Q3 organoid"  = list(transpose = TRUE, keep = dmc_keep("Organoid")),
+  "GTEX"              = list(col_pattern = "^GTEX-"),
+  # Spreadsheet says TPM, but XenoSTART_log2TPM_mat.RData (combine_xenostart_tpm.R) is log2(TPM + 1)
+  # "XenoSTART"         = list(units = "log2(TPM+1)"),
+  "PRC26Q1_CDX"       = list(objects = prc_objects, keep = prc_keep("CDX")),
+  "PRC26Q1_PDX"       = list(objects = prc_objects, keep = prc_keep("PDX")),
+  "PRC26Q1_celline"   = list(objects = prc_objects, keep = prc_keep("Human", "Cell_line")),
+  "PRC26Q1_patient"   = list(objects = prc_objects, keep = prc_keep("Human", "Tumor")),
+  # hcmi_tpmqn is already log2(TPM + 1) quantile-normalized
+  "HCMI organoid"     = list(objects = "hcmi_tpmqn", keep = hcmi_keep("Organoid"), units = "log2(TPM+1)"),
+  "HCMI patient"      = list(objects = "hcmi_tpmqn", keep = hcmi_keep("^patient$"), units = "log2(TPM+1)"),
+  "HCMI cell line"    = list(objects = "hcmi_tpmqn", keep = hcmi_keep("^cell_line$"), units = "log2(TPM+1)")
+)
+
+# Units of a data source: the source_opts override, else the spreadsheet's Preferred Expression Version
+source_units <- function(row) {
+  u <- source_opts[[row[["Data Source Name"]]]]$units
+  if (!is.null(u)) u else row[["Preferred Expression Version"]]
+}
+
+# ---- Expression values ----
+# Collapses gene rows of m (genes x samples) whose names standardize to the same symbol, keeping the
+# highest-mean row. Returns samples x genes with the standardized names as column names.
+collapse_genes <- function(m, std) {
+  ord <- order(std, -rowMeans(m, na.rm = TRUE))
+  keep <- ord[!duplicated(std[ord])]
+  out <- t(m[keep, , drop = FALSE])
+  colnames(out) <- std[keep]
+  out
+}
+
+# Converts values to log2(TPM + 1), the scale of the QN target. units is the spreadsheet's
+# Preferred Expression Version (or a source_opts override); CPM is treated like TPM.
+to_log2tpm1 <- function(x, units) {
+  u <- tolower(gsub("\\s", "", units))
+  if (is.na(u)) stop("no units given; set Preferred Expression Version or a units override")
+  if (grepl("log2?\\(tpm\\+1\\)", u)) return(x)
+  if (u == "log2(tpm+0.001)") return(log2(pmax(2^x - 0.001, 0) + 1))
+  if (u %in% c("tpm", "lineartpm", "cpm")) return(log2(x + 1))
+  if (u == "log2cpm") return(log2(2^x + 1))
+  stop("unknown units: ", units)
+}
+
+# ---- Gene name reports ----
+# Per-source gene name counts (a gene_name_report.tsv row) and the collapsed and unresolved names.
+# raw, std, status are the gene_map columns.
+gene_name_tables <- function(ds, raw, std, status) {
+  multi <- std %in% std[duplicated(std)]
+  unresolved <- raw[status == "unresolved"]
+  list(
+    stats = data.frame(
+      n_genes = length(raw),
+      n_NA_or_blank = sum(is.na(raw) | raw == ""),
+      n_ensembl_id = sum(grepl("^ENSG", raw)),
+      n_ensembl_versioned = sum(grepl("^ENSG[0-9]+\\.[0-9]+$", raw)),
+      n_whitespace = sum(grepl("\\s", raw)),
+      n_lowercase = sum(grepl("[a-z]", raw)),
+      n_duplicated = sum(duplicated(raw)),
+      n_dup_after = sum(duplicated(std)),
+      n_changed = sum(raw != std, na.rm = TRUE),
+      n_ensembl_mapped = sum(status == "ensembl"),
+      n_approved = sum(status == "approved"),
+      n_prev_symbol = sum(status == "prev_symbol"),
+      n_alias = sum(status == "alias"),
+      n_unresolved = sum(status == "unresolved")),
+    collapsed = data.frame(dataset = rep(ds, sum(multi)), std = std[multi], raw = raw[multi],
+                           status = status[multi], stringsAsFactors = FALSE),
+    unresolved = data.frame(dataset = rep(ds, length(unresolved)), gene = unresolved, stringsAsFactors = FALSE))
+}
+
+# Data source x data source matrix of shared gene counts (diagonal = genes per source)
+overlap_matrix <- function(sets) sapply(sets, function(a) sapply(sets, function(b) length(intersect(a, b))))
+
+cross_summary <- function(sets, label) {
+  cnt <- table(unlist(sets, use.names = FALSE))
+  message(sprintf("%s: %d unique genes; %d in all datasets; %d in >=2 datasets",
+                  label, length(cnt), sum(cnt == length(sets)), sum(cnt >= 2)))
+  ov <- overlap_matrix(sets)
+  print(ov)
+  invisible(ov)
+}
+
+# Writes gene_name_report.tsv, unresolved_gene_names.tsv, collapsed_gene_names.tsv and
+# gene_overlap_before/after.tsv to the summary_files directory of out_dir. Returns the report.
+write_gene_name_reports <- function(out_dir, diag_rows, unresolved_rows, collapse_rows, before_sets, after_sets) {
+  out_dir <- summary_subdir(out_dir)
+  report <- do.call(rbind, diag_rows)
+  write.table(report, file.path(out_dir, "gene_name_report.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+  write.table(do.call(rbind, unresolved_rows), file.path(out_dir, "unresolved_gene_names.tsv"),
+              sep = "\t", quote = FALSE, row.names = FALSE)
+  write.table(do.call(rbind, collapse_rows), file.path(out_dir, "collapsed_gene_names.tsv"),
+              sep = "\t", quote = FALSE, row.names = FALSE)
+  print(t(report))
+  write.table(cross_summary(before_sets, "Before standardization"), file.path(out_dir, "gene_overlap_before.tsv"),
+              sep = "\t", quote = FALSE, col.names = NA)
+  write.table(cross_summary(after_sets, "After standardization"), file.path(out_dir, "gene_overlap_after.tsv"),
+              sep = "\t", quote = FALSE, col.names = NA)
+  invisible(report)
+}

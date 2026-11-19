@@ -1,31 +1,29 @@
 #!/usr/bin/env Rscript
-# Examine gene overlap across the *_aligned.Rdata files from check_and_align_genenames_v2.R:
+# Examine gene overlap across the *_genemap.Rdata files from align_genenames_v2.R:
 #   - UpSet plot of the genes shared between the reference datasets
-#   - Number of genes found in exactly / at least k datasets across all aligned files
-# Datasets are named by file (e.g. DMC26Q3_cell_line_aligned.Rdata -> DMC26Q3_cell_line).
+#   - Number of genes found in exactly / at least k datasets across all genemap files
+#   - Per-gene dataset membership (ref_genes_file), whose in_any_ref picks the "ref" QN genes
+# Tables are written to OTAv3_genemaps/summary_files.
+# Datasets are named by file (e.g. DMC26Q3_cell_line_genemap.Rdata -> DMC26Q3_cell_line).
 # Every file is loaded in full to get its genes, so this takes a while. Run from OTAv3_data.
 
+source("scripts/otav3_common.R")
 library(parallel)
 library(ggplot2)
 library(ComplexHeatmap)
 
-in_dir <- "OTAv3_genemaps"
+in_dir <- genemap_dir
 plot_dir <- file.path(in_dir, "summary_plots")
 min_datasets <- 2
-ref_datasets <- c("Tempus_PanCan_2026", "TCGATarget", "DMC26Q3_organoid", "DMC26Q3_cell_line")
-n_cores <- 8
 
 dir.create(plot_dir, showWarnings = FALSE)
-files <- list.files(in_dir, pattern = "_genemap\\.Rdata$", full.names = TRUE)
+dir.create(summary_subdir(in_dir), showWarnings = FALSE)
+files <- list_rdata_files(in_dir, "_genemap\\.Rdata$")
 names(files) <- sub("_genemap\\.Rdata$", "", basename(files))
 
 # ---- Gene sets ----
-# expr_qn is samples x genes with standardized gene symbols as column names
 gene_sets <- mclapply(files, function(f) {
-  e <- new.env()
-  load(f, envir = e)
-  g <- unique(e$gene_map$std)
-  # g <- unique(colnames(e$expr_qn))
+  g <- unique(load_rdata_obj(f, "gene_map")$std)
   g[!is.na(g) & g != ""]
 }, mc.cores = n_cores)
 bad <- vapply(gene_sets, inherits, logical(1), "try-error")
@@ -33,7 +31,7 @@ if (any(bad)) stop("Failed to load: ", paste(files[bad], collapse = ", "))
 for (ds in names(gene_sets)) message(ds, ": ", length(gene_sets[[ds]]), " genes")
 
 missing_ref <- setdiff(ref_datasets, names(gene_sets))
-if (length(missing_ref)) stop("No aligned file for: ", paste(missing_ref, collapse = ", "))
+if (length(missing_ref)) stop("No genemap file for: ", paste(missing_ref, collapse = ", "))
 
 # ---- UpSet plot of the reference datasets ----
 ref_comb <- make_comb_mat(gene_sets[ref_datasets], mode = "distinct")
@@ -81,7 +79,7 @@ n_ds <- length(gene_sets)
 exactly <- tabulate(gene_count, nbins = n_ds)
 at_least <- rev(cumsum(rev(exactly)))
 count_tab <- data.frame(n_datasets = seq_len(n_ds), n_genes_exactly = exactly, n_genes_at_least = at_least)
-write.table(count_tab, file.path(in_dir, "genes_per_n_datasets.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+write.table(count_tab, file.path(summary_subdir(in_dir), "genes_per_n_datasets.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
 print(count_tab, row.names = FALSE)
 
 # Per-gene membership, for following up on specific genes
@@ -91,7 +89,7 @@ gene_tab <- data.frame(gene = names(gene_count), n_datasets = as.integer(gene_co
                        in_any_ref = rowSums(membership[, ref_datasets, drop = FALSE]) >= 1,
                        datasets = apply(membership, 1, function(x) paste(names(gene_sets)[x], collapse = ",")))
 gene_tab <- gene_tab[order(-gene_tab$n_datasets, gene_tab$gene), ]
-write.table(gene_tab, file.path(in_dir, "gene_dataset_membership.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+write.table(gene_tab, ref_genes_file, sep = "\t", quote = FALSE, row.names = FALSE)
 
 kept_genes <- names(gene_count)[gene_count >= min_datasets]
 message(length(kept_genes), " genes present in at least ", min_datasets,
@@ -119,4 +117,4 @@ p <- ggplot(d, aes(factor(k), value)) +
 ggsave(file.path(plot_dir, "genes_per_n_datasets_barplot.png"), p,
        width = 3 + 0.35 * n_ds, height = 7, dpi = 150, bg = "white")
 
-message("Wrote plots to ", plot_dir, " and tables to ", in_dir)
+message("Wrote plots to ", plot_dir, " and tables to ", summary_subdir(in_dir))

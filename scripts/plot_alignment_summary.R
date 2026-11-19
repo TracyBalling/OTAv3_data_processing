@@ -3,9 +3,10 @@
 # barplot of samples and genes per data source, from the outputs of the align_genenames scripts.
 # If gene_overlap_before/after.tsv are missing (runs made before they were saved), they are rebuilt
 # from gene_map in each *_aligned.Rdata / *_genemap.Rdata. That loads every file in full, so it takes a while.
-# Run from OTAv3_data: Rscript scripts/plot_alignment_summary.R [out_dir] (default OTAv3_qn).
+# Run from OTAv3_data: Rscript scripts/plot_alignment_summary.R [out_dir] (default OTAv3_qn_ref).
 # The align scripts also source this at the end, and their out_dir is used.
 
+source("scripts/otav3_common.R")
 library(parallel)
 library(ggplot2)
 library(ComplexHeatmap)
@@ -13,21 +14,18 @@ library(circlize)
 
 if (!exists("out_dir")) {
   args <- commandArgs(trailingOnly = TRUE)
-  out_dir <- if (length(args) >= 1) args[1] else "OTAv3_qn"
+  out_dir <- if (length(args) >= 1) args[1] else default_expr_dir
 }
 plot_dir <- file.path(out_dir, "summary_plots")
-before_file <- file.path(out_dir, "gene_overlap_before.tsv")
-after_file <- file.path(out_dir, "gene_overlap_after.tsv")
-n_cores <- 8
+before_file <- file.path(summary_subdir(out_dir), "gene_overlap_before.tsv")
+after_file <- file.path(summary_subdir(out_dir), "gene_overlap_after.tsv")
 
 dir.create(plot_dir, showWarnings = FALSE)
-report <- read.delim(file.path(out_dir, "gene_name_report.tsv"), check.names = FALSE, stringsAsFactors = FALSE)
+report <- read.delim(file.path(summary_subdir(out_dir), "gene_name_report.tsv"), check.names = FALSE, stringsAsFactors = FALSE)
 
 # ---- Gene overlap tables ----
-overlap_matrix <- function(sets) sapply(sets, function(a) sapply(sets, function(b) length(intersect(a, b))))
-
 if (!file.exists(before_file) || !file.exists(after_file)) {
-  files <- list.files(out_dir, pattern = "_(aligned|genemap)\\.Rdata$", full.names = TRUE)
+  files <- list_rdata_files(out_dir, "_(aligned|genemap)\\.Rdata$")
   message("Rebuilding gene overlap tables from ", length(files), " aligned files")
   sets <- mclapply(files, function(f) {
     e <- new.env()

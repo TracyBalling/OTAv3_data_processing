@@ -1,3 +1,13 @@
+11/18/2026
+
+To run analysis from beginning, these are the steps: 
+1. align_genenames_v2.R : creates OTAv3_genemaps, which are used for downstream analysis (qn_from_genemaps.R and examine_gene_union.R)
+2. examine_gene_union.R: creates OTAv3_genemaps/gene_dataset_membership.tsv which is used for qn_from_genemaps.R with the ref option
+3. qn_from_genemaps.R 
+
+4. align_metadata.R : relies on aligned expression matrices, output from qn_from_genemaps.R for the sample names
+5. compare_duplicate_samples.R : uses output from align_metadata.R and *_aligned.Rdata files for expression
+
 11/10/2026
   - ran check_and_align_genenames_v2.R to perform quantile normalization on OTAv3 datasets and to harmonize the gene names.  The output is in OTAv2_aligned. 
   
