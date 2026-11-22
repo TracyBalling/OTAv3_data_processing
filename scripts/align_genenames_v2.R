@@ -3,9 +3,13 @@
 # otav3_data_sources.xlsx (csv/txt/tsv/RData) and standardizes gene names to current HGNC approved
 # symbols.  Writes one <Data Source Name>_genemap.Rdata per spreadsheet row (to the green or red
 # subdirectory, by Pfizer privacy category) and a diagnostics report (to summary_files).
+# A gene map that already exists is not rebuilt: it is read and used for the reports. Delete it to
+# rebuild it from the expression file.
 # Each output holds:
 #   gene_map    raw -> standardized gene name
 #   source_info the spreadsheet row
+#   samples     the source's sample names (gene maps written before this was added don't have it;
+#               their n_samples in the report comes from the previous gene_name_report.tsv)
 # Run from OTAv3_data.
 
 source("scripts/otav3_common.R")
@@ -98,6 +102,13 @@ after_sets <- list()
 collapse_rows <- list()
 failed <- character(0)
 
+# n_samples from the last gene_name_report.tsv, for existing gene maps saved without sample names
+report_file <- file.path(summary_subdir(out_dir), "gene_name_report.tsv")
+prev_n_samples <- if (file.exists(report_file)) {
+  r <- read.delim(report_file, check.names = FALSE, stringsAsFactors = FALSE)
+  setNames(r$n_samples, r$dataset)
+} else integer(0)
+
 # Consecutive rows that share a file (DMC, PRC, HCMI) reuse the last read
 cache_key <- NULL
 src <- NULL
@@ -117,43 +128,53 @@ for (i in seq_len(nrow(sources))) {
   opts <- source_opts[[ds]]
 
   ok <- tryCatch({
-    key <- paste(path, deparse(opts[c("transpose", "col_pattern", "objects")]))
-    if (!identical(key, cache_key)) {
-      src <- NULL; s <- NULL; cache_key <- NULL; invisible(gc())
-      src <- read_source(path, opts)
-      s <- align_gene_ids(src$annot)
-      cache_key <- key
-      message("  read ", nrow(src$mat), " genes x ", ncol(src$mat), " samples")
-    }
-
-    m <- src$mat
-    if (!is.null(opts$keep)) {
-      m <- m[, opts$keep(colnames(m), src), drop = FALSE]
-      message("  kept ", ncol(m), " of ", ncol(src$mat), " samples")
-    }
-    if (ncol(m) == 0) stop("no samples selected")
-    if (anyDuplicated(colnames(m))) stop("duplicated sample names")
-    before <- s$raw
-
-    # Collapse names that standardize to the same symbol, keeping the highest-mean gene row
-    expr_mat <- collapse_genes(m, s$std)
-    rm(m); invisible(gc())
-
-    gene_map <- data.frame(raw = before, std = s$std, status = s$status, stringsAsFactors = FALSE)
     source_info <- sources[i, , drop = FALSE]
     out_file <- rdata_file(out_dir, source_info, "_genemap.Rdata")
-    save(gene_map, source_info, file = out_file)
-    message("  wrote ", nrow(gene_map), " genes to ", out_file)
+    if (file.exists(out_file)) {
+      # Existing gene map: reused for the reports (delete it to rebuild from the expression file)
+      e <- new.env()
+      load(out_file, envir = e)
+      gene_map <- e$gene_map
+      n_samples <- if (is.null(e$samples)) unname(prev_n_samples[ds]) else length(e$samples)
+      message("  using existing ", out_file, " (", nrow(gene_map), " genes)")
+      if (is.null(e$samples)) message("  no sample names saved; n_samples from the previous gene_name_report.tsv")
+      rm(e)
+    } else {
+      key <- paste(path, deparse(opts[c("transpose", "col_pattern", "objects")]))
+      if (!identical(key, cache_key)) {
+        src <- NULL; s <- NULL; cache_key <- NULL; invisible(gc())
+        src <- read_source(path, opts)
+        s <- align_gene_ids(src$annot)
+        cache_key <- key
+        message("  read ", nrow(src$mat), " genes x ", ncol(src$mat), " samples")
+      }
 
-    tabs <- gene_name_tables(ds, before, s$std, s$status)
+      samples <- colnames(src$mat)
+      if (!is.null(opts$keep)) {
+        samples <- samples[opts$keep(samples, src)]
+        message("  kept ", length(samples), " of ", ncol(src$mat), " samples")
+      }
+      if (length(samples) == 0) stop("no samples selected")
+      if (anyDuplicated(samples)) stop("duplicated sample names")
+
+      gene_map <- data.frame(raw = s$raw, std = s$std, status = s$status, stringsAsFactors = FALSE)
+      save(gene_map, source_info, samples, file = out_file)
+      message("  wrote ", nrow(gene_map), " genes to ", out_file)
+      n_samples <- length(samples)
+    }
+
+    # Names that standardize to the same symbol are collapsed to one gene (collapse_genes in
+    # qn_from_genemaps.R), so the genes after standardization are the unique std names
+    before <- gene_map$raw
+    after <- unique(gene_map$std)
+    tabs <- gene_name_tables(ds, before, gene_map$std, gene_map$status)
     collapse_rows[[ds]] <- tabs$collapsed
     unresolved_rows[[ds]] <- tabs$unresolved
-    diag_rows[[ds]] <- data.frame(dataset = ds, n_samples = nrow(expr_mat), tabs$stats,
-                                  n_after = ncol(expr_mat), n_collapsed = length(before) - ncol(expr_mat),
+    diag_rows[[ds]] <- data.frame(dataset = ds, n_samples = n_samples, tabs$stats,
+                                  n_after = length(after), n_collapsed = length(before) - length(after),
                                   stringsAsFactors = FALSE)
     before_sets[[ds]] <- unique(before[!is.na(before)])
-    after_sets[[ds]] <- colnames(expr_mat)
-    rm(expr_mat); invisible(gc())
+    after_sets[[ds]] <- after
     TRUE
   }, error = function(err) {
     message("  FAILED: ", conditionMessage(err))

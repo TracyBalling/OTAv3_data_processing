@@ -20,7 +20,7 @@ source("scripts/otav3_common.R")
 args <- commandArgs(trailingOnly = TRUE)
 expr_dir <- if (length(args) >= 1) args[1] else default_expr_dir
 
-sample_meta_file <- file.path(metadata_summary_dir, "OTAv3_sample_metadata.tsv")
+sample_meta_file <- file.path(metadata_summary_dir, "OTAv3_meta.csv")
 out_file <- file.path(metadata_summary_dir, "duplicated_sample_expression.tsv")
 summary_file <- file.path(metadata_summary_dir, "duplicated_sample_expression_summary.tsv")
 tol <- 1e-6
@@ -40,15 +40,15 @@ read_raw <- function(row, samples) {
 }
 
 # ---- Duplicated sample IDs ----
-sample_meta <- fread(sample_meta_file, select = c("sample_id", "data_source"), colClasses = "character",
+sample_meta <- fread(sample_meta_file, select = c("Sample_ID", "Data_Source"), colClasses = "character",
                      data.table = FALSE)
-dup_ids <- unique(sample_meta$sample_id[duplicated(sample_meta$sample_id)])
+dup_ids <- unique(sample_meta$Sample_ID[duplicated(sample_meta$Sample_ID)])
 if (!length(dup_ids)) {
   message("No sample IDs appear in more than one data source")
   quit(save = "no")
 }
-dup <- sample_meta[sample_meta$sample_id %in% dup_ids, ]
-dup_sources <- unique(dup$data_source)
+dup <- sample_meta[sample_meta$Sample_ID %in% dup_ids, ]
+dup_sources <- unique(dup$Data_Source)
 message(length(dup_ids), " sample IDs in more than one of: ", paste(dup_sources, collapse = ", "))
 
 # ---- Expression of the duplicated samples in each source ----
@@ -57,7 +57,7 @@ expr <- list()
 for (ds in dup_sources) {
   message("== ", ds)
   row <- sources[match(ds, sources[["Data Source Name"]]), ]
-  samples <- dup$sample_id[dup$data_source == ds]
+  samples <- dup$Sample_ID[dup$Data_Source == ds]
   raw <- read_raw(row, samples)
   units <- source_units(row)
   qn <- load_rdata_obj(rdata_file(expr_dir, row, "_aligned.Rdata"), "expr_qn")
@@ -91,7 +91,7 @@ cor_to_all <- function(a, b, id) {
 
 rows <- list()
 for (id in dup_ids) {
-  ds_id <- sort(dup$data_source[dup$sample_id == id])
+  ds_id <- sort(dup$Data_Source[dup$Sample_ID == id])
   for (p in combn(ds_id, 2, simplify = FALSE)) {
     a <- expr[[p[1]]]
     b <- expr[[p[2]]]
