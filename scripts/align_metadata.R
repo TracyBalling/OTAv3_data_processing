@@ -38,7 +38,7 @@
 #                                             sample IDs (column Sample_ID of the aligned expression file),
 #                                             with the number of samples and the values filled in
 #   summary_files/otav2_coverage.tsv          samples per source and cohort found / not found in the OTAv2
-#                                             metadata
+#                                             metadata, for the sources checked against it
 #   summary_files/missing_values_by_column.tsv  for each OTAv3_meta.csv column, the data sources
 #                                             with samples missing a value
 #   summary_files/duplicated_sample_ids.tsv  number of sample IDs found in each combination of data sources
@@ -526,8 +526,8 @@ xeno_sites <- c(AM = "Ampullary", BD = "Bile duct", BL = "Bladder", BN = "Brain"
 meta_opts <- list(
   # Master table rows match the expression IDs (PfizerName) and carry the ModelID used by Model.csv.
   # OTAv2 c3v3 also has many of these cell lines, but under the old cohort.
-  "DMC26Q3 cell line" = list(extra_paths = dmc_master_file, use_otav2 = FALSE),
-  "DMC26Q3 organoid"  = list(extra_paths = dmc_master_file, use_otav2 = FALSE),
+  "DMC26Q3 cell line" = list(extra_paths = dmc_master_file),
+  "DMC26Q3 organoid"  = list(extra_paths = dmc_master_file),
   # Expression IDs are <XenoSTART code>_RNA_<model>_<run>; Metadata Path is a directory
   "XenoSTART" = list(
     key = function(ids) sub("^[A-Z-]+_RNA_(ST[0-9A-Z]+)_.*$", "\\1", ids),
@@ -684,10 +684,11 @@ for (i in seq_len(nrow(sources))) {
   write.table(cbind(ota, joined_meta[, -1, drop = FALSE]), rdata_file(out_dir, sources[i, ], "_metadata.tsv"),
               sep = "\t", quote = FALSE, row.names = FALSE, na = "")
 
-  # Summary rows: OTAv2 coverage, raw -> OTAv3 core values
-  in_otav2 <- Reduce(`|`, lapply(base_keys, function(k) trimws(k) %in% otav2_ids))
-  otav2_rows[[ds]] <- data.frame(data_source = ds, cohort = ota$Cohort, in_otav2 = in_otav2,
-                                 otav2_used = !isFALSE(opts$use_otav2))
+  # Summary rows: OTAv2 coverage (sources checked against OTAv2 only), raw -> OTAv3 core values
+  if (!isFALSE(opts$use_otav2)) {
+    in_otav2 <- Reduce(`|`, lapply(base_keys, function(k) trimws(k) %in% otav2_ids))
+    otav2_rows[[ds]] <- data.frame(data_source = ds, cohort = ota$Cohort, in_otav2 = in_otav2)
+  }
   for (col in value_map_cols) {
     s <- trace_source(joined_meta, col, opts)
     value_rows[[col]][[ds]] <- data.frame(data_source = ds, data_category = sources[["Data Category"]][i],
@@ -747,10 +748,10 @@ cols <- cols[, c("data_source", "file", "column", "status", "joined_to", "n_samp
 names(cols)[names(cols) == "joined_column"] <- "source_metadata_column"
 write.table(cols, file.path(summary_dir, "column_mapping.tsv"), sep = "\t", quote = FALSE, row.names = FALSE, na = "")
 
-# Samples per source and cohort whose sample ID (or per-source key) is in the OTAv2 metadata.
-# otav2_used is FALSE for sources whose metadata skips OTAv2 (meta_opts use_otav2).
+# Samples per source and cohort whose sample ID (or per-source key) is in the OTAv2 metadata, for the
+# sources checked against OTAv2 (sources with meta_opts use_otav2 = FALSE are left out).
 coverage <- rbindlist(otav2_rows)[, .(n_samples = .N, n_in_otav2 = sum(in_otav2), n_not_in_otav2 = sum(!in_otav2)),
-                                  by = .(data_source, cohort, otav2_used)]
+                                  by = .(data_source, cohort)]
 write.table(coverage, file.path(summary_dir, "otav2_coverage.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
 
 # For each OTAv3_meta.csv column, the data sources with samples missing a value (empty, or
