@@ -192,8 +192,38 @@ collapse_genes <- function(m, std) {
   out
 }
 
+
+
+  
 # Converts values to log2(TPM + 1), the scale of the QN target. units is the spreadsheet's
-# Preferred Expression Version (or a source_opts override); CPM is treated like TPM.
+# Preferred Expression Version (or a source_opts override); CPM is treated like TPM for the following reasons: 
+#
+# **1. TPM can't be computed from CPM alone.** You need a length for every gene measured:
+# CPM_i = count_i / Σ count_j × 1e6
+# TPM_i = (count_i / len_i) / Σ (count_j / len_j) × 1e6
+#      = (CPM_i / len_i) / Σ (CPM_j / len_j) × 1e6
+# The CPM files carry no gene lengths. And in a panel, Σ covers only the panel's genes, 
+# so a "TPM" built from them still wouldn't sit on the same scale as transcriptome-wide TPM.
+
+# **2. Only PALOMA2 (log2CPM) and PALOMA3 (CPM) use CPM, and both are 2,559-gene targeted panels.** 
+# The gene count and the `ER.013`-style control names look like the HTG EdgeSeq Oncology Biomarker Panel, though that's unconfirmed. 
+# In a probe-based assay like that, each gene is read through one fixed-length probe, 
+# so counts don't grow with transcript length. Dividing by gene length would add a bias rather than remove one. 
+# If the assay is HTG EdgeSeq, CPM is already the right length-independent measure.
+
+# **3. QN would cancel any per-sample scaling.** 
+# Quantile normalization only uses each gene's rank within its sample. 
+# Turning CPM into TPM changes two things: a per-sample scale factor, which QN removes anyway, 
+# and gene ranks via the length correction, which point 2 says you don't want here. 
+# On top of that, in `ref` mode these panels are normalized to the TCGATarget values of the same genes, which takes care of the cross-assay scale.
+
+# **When this would be wrong:** 
+# a whole-transcriptome RNA-seq source given in CPM. 
+# There, long genes collect more reads, so within-sample ranks are length-biased 
+# and QN won't fix that. Such a source would need counts or CPM plus gene lengths 
+# and a proper TPM conversion. It's worth checking each new CPM source before treating it like TPM.
+
+
 to_log2tpm1 <- function(x, units) {
   u <- tolower(gsub("\\s", "", units))
   if (is.na(u)) stop("no units given; set Preferred Expression Version or a units override")
