@@ -4,7 +4,7 @@
 # For every pair of sources sharing a sample ID, that sample's values are compared on the genes in both:
 #   raw      values as stored in the source's Expression Path, genes renamed with gene_map$std and
 #            collapsed to the highest-mean row as in qn_from_genemaps.R
-#   log2tpm  raw values converted to log2(TPM + 1) from Preferred Expression Version, so sources stored
+#   log2tpm  raw values converted to log2(TPM + 1) from Expression Units, so sources stored
 #            in different units (PALOMA2 log2CPM, PALOMA3 CPM) can be compared
 #   qn       expr_qn from <expr_dir>/<Data Source Name>_aligned.Rdata
 # Values within tol of each other count as identical (text files round differently). As a baseline,

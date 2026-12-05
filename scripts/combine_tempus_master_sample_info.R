@@ -1,17 +1,17 @@
 #!/usr/bin/env Rscript
 # Combines the most recent master_sample_info*.csv of each Pfizer_* TEMPUS dataset into one file and
 # checks its sample IDs against the TEMPUS PanCan cancer-cell-specific Log2TPM matrix (InstaPrism CSE).
-# For each dataset, the most recent file is taken from each of master_subdirs, not from their
-# subdirectories (archive/, ready2rm/): the one with the latest date in its name (vYYYYMMDD or YYYYMMDD;
-# file modification date if none). A dated file wins over an undated one from the same date.
-# The Pfizer_Advanced_Molecular_Data_Package file is used, plus the rows of the Pfizer_QC_ingest file
-# whose sample IDs it lacks (or only the Pfizer_QC_ingest file if there is no Advanced one).
+# For each dataset, one file is used: the most recent in Pfizer_QC_ingest, or in
+# Pfizer_Advanced_Molecular_Data_Package only if Pfizer_QC_ingest has none. Subdirectories of these
+# (archive/, ready2rm/) are not searched. The most recent file is the one with the latest date in its name
+# (vYYYYMMDD or YYYYMMDD; file modification date if none); a dated file wins over an undated one from the
+# same date. Samples missing from the file used are left out, not filled in from the other directory.
 # Each file's sample IDs are in sample_id, or ID for files without sample_id (Pfizer_mBC-CDK4-6, whose
 # IDs are <patient_id>_Pre/_Post as in the Log2TPM matrix).
 # Only rows with an RNA analysis ID (rna_analysis_id, or RNASeq_analysis_id in Pfizer_mBC-CDK4-6) are
 # kept; files with neither column (Pfizer_Prostate-PARPi, DNA only) keep no rows.
 # Prints:
-#   the files used, the number of rows added from Pfizer_QC_ingest and the number with an RNA analysis ID
+#   the files used and the number of rows with an RNA analysis ID
 #   the number of datasets each column is in
 #   per dataset, the number of sample IDs found / not found in the Log2TPM matrix
 #   the number of Log2TPM samples not found in any of the files
@@ -26,8 +26,7 @@
 #     Pfizer_ADC and Pfizer_UT_2026 keep only the Pfizer_UT_2026 row (drop_shared), so that each sample
 #     ID has one row.
 #   master_sample_info.Pfizer_TEMPUS_columns.tsv  each column of the files (rows; those in the most datasets
-#     first), the number of datasets it is in and whether each dataset (columns) has it. A Pfizer_QC_ingest
-#     file's columns count only if rows were added from it.
+#     first), the number of datasets it is in and whether each dataset (columns) has it.
 # Run from OTAv3_data: Rscript scripts/combine_tempus_master_sample_info.R
 
 source("scripts/otav3_common.R")
@@ -35,7 +34,8 @@ source("scripts/otav3_common.R")
 options(width = 250)
 
 tempus_dir <- "/LJ/CompBio2/share/data/omics/TEMPUS"
-# In order of preference: rows of the second are added for sample IDs not in the first
+# In order of preference: the second is used only if the first has no master_sample_info*.csv.
+# Samples missing from the file used are excluded, not taken from the other directory.
 master_subdirs <- c("Pfizer_QC_ingest", "Pfizer_Advanced_Molecular_Data_Package")
 log2tpm_file <- file.path(tempus_dir, "PanCancer_Analysis/InstaPrism/CSE/TEMPUS_PanCan_UT2026_PancanKRASi_SpatialPilotQ126/Log2TPM/V2",
                           "Cancer_cell_specific_expression.Log2TPM.InstaPrism.TEMPUS.PanCan.UT2026.PancanKRASi.SpatialPilotQ126_deconv_by_pancan.d4c.cca.v2.sex.chr.included.txt")
@@ -47,7 +47,7 @@ drop_shared <- c(Pfizer_ADC = "Pfizer_UT_2026")
 out_file <- file.path(metadata_dir, "master_sample_info.Pfizer_TEMPUS_combined.csv")
 columns_file <- file.path(metadata_dir, "master_sample_info.Pfizer_TEMPUS_columns.tsv")
 
-# ---- 1) Most recent master_sample_info*.csv per dataset and subdirectory, combined ----
+# ---- 1) Most recent master_sample_info*.csv per dataset, from the first of master_subdirs that has one ----
 file_date <- function(p) {
   d <- as.Date(sub("^master_sample_info\\.v?([0-9]{8}).*$", "\\1", basename(p)), format = "%Y%m%d")
   ifelse(is.na(d), as.Date(file.mtime(p)), d)
@@ -60,18 +60,17 @@ most_recent <- function(dir) {
   fs[order(-file_date(fs), !dated)][1]
 }
 
-# Per dataset, the files in master_subdirs order (subdirectories without one are left out)
+# Per dataset, one file: from the first of master_subdirs that has one (NA if none does)
 datasets <- basename(Sys.glob(file.path(tempus_dir, "Pfizer_*")))
-master_files <- lapply(setNames(datasets, datasets), function(ds) {
+master_files <- vapply(setNames(datasets, datasets), function(ds) {
   fs <- vapply(file.path(tempus_dir, ds, master_subdirs), most_recent, character(1), USE.NAMES = FALSE)
-  fs[!is.na(fs)]
-})
-for (ds in names(master_files)[lengths(master_files) == 0]) message("No master_sample_info*.csv for ", ds)
-master_files <- master_files[lengths(master_files) > 0]
-message("Most recent master_sample_info files per dataset (", paste(master_subdirs, collapse = ", then "), "):")
+  fs[!is.na(fs)][1]
+}, character(1))
+for (ds in names(master_files)[is.na(master_files)]) message("No master_sample_info*.csv for ", ds)
+master_files <- master_files[!is.na(master_files)]
+message("Most recent master_sample_info file per dataset (", paste(master_subdirs, collapse = ", else "), "):")
 for (ds in names(master_files))
-  message(sprintf("  %-26s %s", ds, paste(sub(paste0(tempus_dir, "/"), "", master_files[[ds]], fixed = TRUE),
-                                          collapse = ", ")))
+  message(sprintf("  %-26s %s", ds, sub(paste0(tempus_dir, "/"), "", master_files[[ds]], fixed = TRUE)))
 
 # All columns as text, since the same column can hold numbers in one file and text in another.
 # The first, unnamed column (row names when the file was written from R) is dropped.
@@ -92,20 +91,7 @@ with_ids <- function(m, p) {
              m, check.names = FALSE, stringsAsFactors = FALSE)
 }
 
-# The first file's rows, then the later files' rows for sample IDs not already in them
-message("\nRows added from later files for sample IDs not in the first:")
-raw <- lapply(names(master_files), function(ds) {
-  fs <- master_files[[ds]]
-  m <- with_ids(read_master(fs[1]), fs[1])
-  for (p in fs[-1]) {
-    s <- with_ids(read_master(p), p)
-    add <- !is.na(s$master_sample_id) & s$master_sample_id != "" & !s$master_sample_id %in% m$master_sample_id
-    message(sprintf("  %-26s %5d of %5d rows from %s", ds, sum(add), nrow(s), basename(p)))
-    if (any(add)) m <- as.data.frame(rbindlist(list(m, s[add, , drop = FALSE]), fill = TRUE))
-  }
-  m
-})
-names(raw) <- names(master_files)
+raw <- lapply(master_files, function(p) with_ids(read_master(p), p))
 
 # Columns (rows, those in the most datasets first) by dataset (columns)
 file_cols <- lapply(raw, function(m) setdiff(names(m), added_cols))
@@ -142,10 +128,8 @@ message("\n", length(log2tpm_ids), " samples (", length(unique(log2tpm_ids)), " 
 
 ids_by_file <- lapply(master, function(m) unique(m$master_sample_id[!is.na(m$master_sample_id) & m$master_sample_id != ""]))
 match_tab <- data.frame(dataset = names(master),
-                        file = vapply(master_files, function(f) basename(f[1]), character(1)),
+                        file = basename(master_files),
                         n_rows_all = vapply(raw, nrow, integer(1)),
-                        n_rows_added = vapply(names(raw), function(ds) sum(raw[[ds]]$source_file != master_files[[ds]][1]),
-                                              integer(1)),
                         n_rows_rna = vapply(master, nrow, integer(1)),
                         n_sample_ids = lengths(ids_by_file),
                         n_in_log2tpm = vapply(ids_by_file, function(x) sum(x %in% log2tpm_ids), integer(1)),

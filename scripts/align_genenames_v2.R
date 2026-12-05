@@ -119,7 +119,9 @@ for (i in seq_len(nrow(sources))) {
   path <- sources[["Expression Path"]][i]
   message("== ", ds)
   if (is.na(path)) { message("  skipped: no Expression Path"); next }
-  path <- resolve_path(path)
+  # Sources with more than one file (TCGATarget): the gene map is of the first; qn_from_genemaps.R takes
+  # the others' from the data sources that have them as their Expression Path
+  path <- resolve_path(expression_paths(sources[i, ])[1])
   if (is.na(path)) {
     message("  FAILED: file not found: ", sources[["Expression Path"]][i])
     failed <- c(failed, ds)
@@ -140,7 +142,7 @@ for (i in seq_len(nrow(sources))) {
       if (is.null(e$samples)) message("  no sample names saved; n_samples from the previous gene_name_report.tsv")
       rm(e)
     } else {
-      key <- paste(path, deparse(opts[c("transpose", "col_pattern", "objects")]))
+      key <- paste(path, deparse(opts[c("transpose", "study", "objects")]))
       if (!identical(key, cache_key)) {
         src <- NULL; s <- NULL; cache_key <- NULL; invisible(gc())
         src <- read_source(path, opts)

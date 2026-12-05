@@ -86,14 +86,27 @@ plot_overlap_heatmap(cross_table_af, "Shared genes after standardization (diagon
                      file.path(plot_dir, "gene_overlap_after_heatmap.png"))
 
 # ---- Samples and genes barplot ----
-# Samples and genes have very different scales, so each gets its own panel and x axis
+# Samples and genes have very different scales, so each gets its own panel and x axis. Resolved genes
+# (n_resolved_after, distinct HGNC approved symbols) need a gene_name_report.tsv written since that column
+# was added; the panel is left out otherwise.
 plot_counts <- function(report, file) {
-  d <- rbind(data.frame(dataset = report$dataset, measure = "Samples", value = report$n_samples),
-             data.frame(dataset = report$dataset, measure = "Genes (after standardization)", value = report$n_after))
+  measures <- c(n_samples = "Samples", n_after = "Genes (after standardization)",
+                n_resolved_after = "Resolved genes (HGNC symbols)")
+  if (!"n_resolved_after" %in% names(report)) {
+    message("gene_name_report.tsv has no n_resolved_after; rerun align_genenames_v2.R for the resolved genes panel")
+    measures <- measures[names(measures) != "n_resolved_after"]
+  }
+  d <- do.call(rbind, lapply(names(measures), function(col)
+    data.frame(dataset = report$dataset, measure = measures[[col]], value = report[[col]])))
   d$dataset <- factor(d$dataset, levels = rev(report$dataset))
-  d$measure <- factor(d$measure, levels = c("Samples", "Genes (after standardization)"))
+  d$measure <- factor(d$measure, levels = measures)
+  # The gene panels share one x range (an invisible point at the largest gene count in each)
+  gene_measures <- setdiff(measures, "Samples")
+  gene_max <- data.frame(dataset = d$dataset[1], value = max(d$value[d$measure %in% gene_measures]),
+                         measure = factor(gene_measures, levels = measures))
   p <- ggplot(d, aes(value, dataset)) +
     geom_col(fill = "#2a78d6", width = 0.7) +
+    geom_blank(data = gene_max) +
     geom_text(aes(label = scales::comma(value, accuracy=1)), hjust = -0.15, size = 3, colour = "#3d3d3d") +
     facet_wrap(~measure, scales = "free_x") +
     scale_x_continuous(labels = scales::label_comma(), breaks = scales::breaks_extended(n = 4),
@@ -107,7 +120,7 @@ plot_counts <- function(report, file) {
           strip.text = element_text(face = "bold", hjust = 0),
           axis.text = element_text(colour = "#3d3d3d"),
           plot.title = element_text(face = "bold"))
-  ggsave(file, p, width = 12, height = 1.5 + 0.28 * nrow(report), dpi = 150, bg = "white")
+  ggsave(file, p, width = 4 + 4 * length(measures), height = 1.5 + 0.28 * nrow(report), dpi = 150, bg = "white")
 }
 
 plot_counts(report, file.path(plot_dir, "samples_genes_per_source_barplot.png"))

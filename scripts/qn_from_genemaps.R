@@ -3,7 +3,11 @@
 # <Data Source Name>_genemap.Rdata files written by align_genenames_v2.R.
 # Reads each expression file in the Expression Path column of otav3_data_sources.xlsx
 # (csv/txt/tsv/RData), renames genes with gene_map$std, converts to log2(TPM + 1) and
-# quantile-normalizes. qn_genes chooses which genes are kept and normalized:
+# quantile-normalizes. A source with more than one Expression Path file (TCGATarget) has one unit per
+# file in Expression Units (both "," separated); each file is converted to log2(TPM + 1)
+# and they are combined on the genes in all files, a sample ID in more than one file taking its values
+# from the first. Files after the first use the gene map of the data source whose Expression Path is
+# that file (GTEX for TCGATarget's TcgaTargetGtex file). qn_genes chooses which genes are kept and normalized:
 #   "ref" only genes found in at least one reference dataset (in_any_ref in ref_genes_file,
 #         gene_dataset_membership.tsv from examine_gene_union.R)
 #   "all" all standardized genes in each source
@@ -12,7 +16,8 @@
 # the same genes in the QN'd panel_ref_sources samples; in "all" mode they use the common target.
 # Writes one <Data Source Name>_aligned.Rdata per spreadsheet row to the green or red subdirectory (by
 # Pfizer privacy category) of OTAv3_qn_<qn_genes>, histograms of the raw, log2(TPM + 1) and QN values
-# (and of the panel reference values for panels), and a diagnostics report (to summary_files).
+# (one figure per Expression Path file; and of the panel reference values for panels), and a diagnostics
+# report (to summary_files).
 # Sources whose <Data Source Name>_aligned.Rdata already exists are skipped (delete the file to redo
 # one). They stay in the reports: gene name counts come from their gene map, and sample, units and QN
 # values from the previous gene_name_report.tsv. A skipped panel reference source is loaded from its
@@ -51,6 +56,42 @@ check_gene_map <- function(gene_map, annot) {
   ids <- c(lapply(annot, as.character), list(sub(pair_re, "\\1", as.character(annot[[1]]))))
   if (!any(vapply(ids, identical, logical(1), gene_map$raw)))
     stop("gene map raw names do not match the expression file's gene IDs")
+}
+
+# Gene map of a source's Expression Path file after the first: that of the data source whose Expression
+# Path is that file
+file_gene_map <- function(path) {
+  k <- which(trimws(sources[["Expression Path"]]) == path)
+  if (!length(k)) stop("no gene map for ", path, ": no data source has it as its Expression Path")
+  message("  gene map of ", sources[["Data Source Name"]][k[1]], " for ", basename(path))
+  load_gene_map(sources[k[1], ])
+}
+
+# Samples x standardized genes of one expression file (src from read_source): the samples opts$keep
+# selects except those in drop (sample IDs read from an earlier file of the source), with
+# leading/trailing whitespace removed from their IDs, and names that standardize to the same symbol
+# collapsed to the highest-mean gene row. n_trimmed: the number of these sample IDs that were trimmed.
+source_matrix <- function(src, gene_map, opts, drop = character(0)) {
+  check_gene_map(gene_map, src$annot)
+  m <- src$mat
+  if (!is.null(opts$keep)) {
+    m <- m[, opts$keep(colnames(m), src), drop = FALSE]
+    message("  kept ", ncol(m), " of ", ncol(src$mat), " samples")
+  }
+  if (ncol(m) == 0) stop("no samples selected")
+  # Leading/trailing whitespace in sample IDs (trimmed after keep, which matches the IDs as given)
+  trimmed <- trimws(colnames(m))
+  is_trimmed <- trimmed != colnames(m)
+  colnames(m) <- trimmed
+  if (anyDuplicated(colnames(m))) stop("duplicated sample names")
+  dup <- colnames(m) %in% drop
+  if (any(dup)) {
+    message("  dropped ", sum(dup), " of ", ncol(m), " samples already read from an earlier file")
+    m <- m[, !dup, drop = FALSE]
+  }
+  n_trimmed <- sum(is_trimmed[!dup])
+  if (n_trimmed) message("  removed leading/trailing whitespace from ", n_trimmed, " sample IDs")
+  list(mat = collapse_genes(m, gene_map$std), n_trimmed = n_trimmed)
 }
 
 # ---- Quantile normalization ----
@@ -177,44 +218,52 @@ for (i in seq_len(nrow(sources))) {
       if (qn_genes == "ref" && ds %in% panel_ref_sources) panel_ref_files[[ds]] <- out_file
       run <- prev_run(ds)
     } else {
-      resolved <- resolve_path(path)
-      if (is.na(resolved)) stop("file not found: ", path)
-      path <- resolved
-      key <- paste(path, deparse(opts[c("transpose", "col_pattern", "objects")]))
-      if (!identical(key, cache_key)) {
-        src <- NULL; cache_key <- NULL; invisible(gc())
-        src <- read_source(path, opts)
-        cache_key <- key
-        message("  read ", nrow(src$mat), " genes x ", ncol(src$mat), " samples")
+      paths <- expression_paths(source_info)
+      units <- source_units(source_info)
+      # One unit per file for sources with more than one (a single file's units may contain ",")
+      file_units <- if (length(paths) > 1) trimws(strsplit(units, ",")[[1]]) else units
+      if (length(file_units) != length(paths))
+        stop(length(paths), " Expression Path files but ", length(file_units), " units: ", units)
+      mats <- list()
+      n_trimmed <- 0
+      for (k in seq_along(paths)) {
+        resolved <- resolve_path(paths[k])
+        if (is.na(resolved)) stop("file not found: ", paths[k])
+        if (length(paths) > 1) message("  file ", k, ": ", basename(resolved), " (", file_units[k], ")")
+        fopts <- c(opts$file_opts[[k]], opts)
+        key <- paste(resolved, deparse(fopts[c("transpose", "study", "objects")]))
+        if (!identical(key, cache_key)) {
+          src <- NULL; cache_key <- NULL; invisible(gc())
+          src <- read_source(resolved, fopts)
+          cache_key <- key
+          message("  read ", nrow(src$mat), " genes x ", ncol(src$mat), " samples")
+        }
+        x <- source_matrix(src, if (k == 1) gene_map else file_gene_map(paths[k]), fopts,
+                           drop = unlist(lapply(mats, rownames)))
+        mats[[k]] <- x$mat
+        n_trimmed <- n_trimmed + x$n_trimmed
       }
-      check_gene_map(gene_map, src$annot)
 
-      m <- src$mat
-      if (!is.null(opts$keep)) {
-        m <- m[, opts$keep(colnames(m), src), drop = FALSE]
-        message("  kept ", ncol(m), " of ", ncol(src$mat), " samples")
-      }
-      if (ncol(m) == 0) stop("no samples selected")
-      # Leading/trailing whitespace in sample IDs (trimmed after keep, which matches the IDs as given)
-      trimmed <- trimws(colnames(m))
-      n_trimmed <- sum(trimmed != colnames(m))
-      if (n_trimmed) message("  removed leading/trailing whitespace from ", n_trimmed, " sample IDs")
-      colnames(m) <- trimmed
-      if (anyDuplicated(colnames(m))) stop("duplicated sample names")
-
-      # Collapse names that standardize to the same symbol, keeping the highest-mean gene row
-      expr_mat <- collapse_genes(m, gene_map$std)
-      rm(m); invisible(gc())
-      std_genes <- colnames(expr_mat)
+      # Genes in every file
+      std_genes <- Reduce(intersect, lapply(mats, colnames))
+      if (length(mats) > 1)
+        message("  ", length(std_genes), " standardized genes in all files (",
+                paste(vapply(mats, ncol, integer(1)), collapse = ", "), " per file)")
       use <- !is.na(std_genes) & std_genes != ""
       if (qn_genes == "ref") use <- use & std_genes %in% ref_genes
-      expr_mat <- expr_mat[, use, drop = FALSE]
-      message("  QN on ", ncol(expr_mat), " of ", length(std_genes), " standardized genes (", qn_genes, ")")
-      if (ncol(expr_mat) == 0) stop("no genes to normalize")
+      genes <- std_genes[use]
+      message("  QN on ", length(genes), " of ", length(std_genes), " standardized genes (", qn_genes, ")")
+      if (length(genes) == 0) stop("no genes to normalize")
+      expr_mat <- do.call(rbind, lapply(mats, function(x) x[, genes, drop = FALSE]))
+      file_of_row <- rep(seq_along(mats), vapply(mats, nrow, integer(1)))
+      if (length(mats) > 1)
+        message("  ", nrow(expr_mat), " samples (", paste(tabulate(file_of_row, length(mats)), collapse = " + "),
+                " from each file)")
+      rm(mats, x); invisible(gc())
 
       # Quantile normalization works on columns, so samples must be columns (genes x samples)
-      units <- source_units(sources[i, ])
-      log2tpm <- to_log2tpm1(expr_mat, units)
+      log2tpm <- do.call(rbind, lapply(seq_along(paths), function(k)
+        to_log2tpm1(expr_mat[file_of_row == k, , drop = FALSE], file_units[k])))
       log2tpm_range <- range(log2tpm, na.rm = TRUE)
       message("  units '", units, "' -> log2(TPM + 1) range ", paste(signif(log2tpm_range, 3), collapse = " to "))
       if (log2tpm_range[1] < 0 || log2tpm_range[2] > 21)
@@ -232,9 +281,19 @@ for (i in seq_len(nrow(sources))) {
       dimnames(expr_qn) <- dimnames(expr_mat)
       if (qn_genes == "ref" && ds %in% panel_ref_sources) panel_ref[[ds]] <- expr_qn
 
-      idx <- sample.int(length(log2tpm), min(length(log2tpm), n_hist_sample))
-      plot_hist(raw = expr_mat[idx], log2tpm = log2tpm[idx], qn = expr_qn[idx], units = units, ds = ds,
-                file = file.path(hist_dir, paste0(out_name, "_QN_histogram.png")))
+      # One histogram figure per Expression Path file (<name>_file<k>_QN_histogram.png when there are
+      # several), so raw values in different units are not combined. Values are sampled from the file's rows.
+      multi <- length(paths) > 1
+      for (k in seq_along(paths)) {
+        rows <- which(file_of_row == k)
+        if (!length(rows)) next
+        n_cells <- length(rows) * ncol(expr_mat)
+        p <- sample.int(n_cells, min(n_cells, n_hist_sample)) - 1
+        idx <- cbind(rows[p %% length(rows) + 1], p %/% length(rows) + 1)
+        plot_hist(raw = expr_mat[idx], log2tpm = log2tpm[idx], qn = expr_qn[idx], units = file_units[k],
+                  ds = if (multi) paste(ds, "file", k) else ds,
+                  file = file.path(hist_dir, paste0(out_name, if (multi) paste0("_file", k), "_QN_histogram.png")))
+      }
       rm(log2tpm); invisible(gc())
 
       save(expr_qn, gene_map, source_info, file = out_file)

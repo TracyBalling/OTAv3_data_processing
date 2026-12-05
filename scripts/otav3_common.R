@@ -24,11 +24,11 @@ metadata_dir <- "OTAv3_metadata"
 metadata_summary_dir <- summary_subdir(metadata_dir)
 
 dmc_master_file <- "/LJ/CompBio2/share/data/omics/Cancer_Cell_Compendium_v3/Master_table/Master_cellline.v20261106.csv"
-hcmi_meta_file <- "/LJ/CompBio2/share/data/omics/HCMI/OTA_HCMI_sample_metadata.tsv"
-otav2_meta_file <- "/LJ/CompBio2/share/data/omics/OTAv2/OTAv2_sample_metadata_20260320.csv"
-xenostart_meta_file <- "/LJ/CompBio2/share/data/omics/XenoSTART/v20210305/metadata/XenoSTART XPDX Annotation Table.v20220525.xlsx"
+hcmi_meta_file <- "/LJ/CompBio2/share/data/omics/HCMI/hcmi_all_metadata.tsv"
+otav2_meta_file <- "/LJ/CompBio2/share/data/omics/OTAv2/OTAv2_sample_metadata_20261202.csv"
 b7h4_rna_map_file <- "/LJ/CompBio2/share/data/omics/OTAv3/0.rawdata/SGN-B7H4/SGN-B7H4__RNAseq_Mapping_final_20250513_20250707_ENCRYPT.tsv"
-herranz_meta_file <- "/LJ/CompBio2/share/data/omics/OTAv3/0.rawdata/HerranzOrs2026_Organoid_RNAseq/HerranzOrs2026_organoid_sample_metadata.tsv"
+# Study (_study: GTEX, TCGA or TARGET) of each sample in the TcgaTargetGtex expression file
+tcga_target_gtex_pheno_file <- "/LJ/CompBio2/share/data/omics/TCGA_Target_GTEX/TcgaTargetGTEX_phenotype.txt"
 
 # Reference datasets (file names, see safe_name); genes in any of them are the "ref" QN genes
 ref_datasets <- c("Tempus_PanCan_2026", "TCGATarget", "DMC26Q3_organoid", "DMC26Q3_cell_line")
@@ -39,6 +39,12 @@ pair_re <- "^(.+)\\((ENSG[0-9]+(\\.[0-9]+)?(_PAR_Y)?)\\)$"
 
 # ---- Data sources ----
 read_sources <- function() as.data.frame(read_excel(sources_file), check.names = FALSE)
+
+# Files in a data source's Expression Path ("," separated; TCGATarget has two)
+expression_paths <- function(row) {
+  p <- trimws(strsplit(row[["Expression Path"]], ",")[[1]])
+  p[p != ""]
+}
 
 # Data source name as used in file names (<name>_genemap.Rdata, <name>_aligned.Rdata, ...)
 safe_name <- function(ds) gsub("[^A-Za-z0-9._-]+", "_", ds)
@@ -95,12 +101,13 @@ resolve_path <- function(p) {
 }
 
 # Leading non-numeric columns are annotation (gene IDs, or sample IDs if transpose); the rest are values.
-# col_pattern keeps only matching sample columns at read time (for the 8.4G TcgaTargetGtex file).
-read_text <- function(path, transpose = FALSE, col_pattern = NULL) {
+# samples: if given, only these sample columns are read (for the 8.4G TcgaTargetGtex file).
+read_text <- function(path, transpose = FALSE, samples = NULL) {
   sel <- NULL
-  if (!is.null(col_pattern)) {
+  if (!is.null(samples)) {
     hdr <- names(fread(path, nrows = 0))
-    sel <- c(hdr[1], grep(col_pattern, hdr, value = TRUE))
+    sel <- c(hdr[1], hdr[hdr %in% samples])
+    message("  reading ", length(sel) - 1, " of ", length(hdr) - 1, " sample columns")
   }
   d <- fread(path, select = sel, data.table = FALSE, check.names = FALSE, showProgress = FALSE)
   d$Entrez_Gene_Id <- NULL
@@ -135,15 +142,26 @@ read_rdata <- function(path, obj_names = NULL) {
   list(mat = do.call(cbind, mats), annot = data.frame(gene = genes, stringsAsFactors = FALSE), env = e)
 }
 
+# Sample IDs whose _study in tcga_target_gtex_pheno_file is one of study
+study_samples <- function(study) {
+  pheno <- fread(tcga_target_gtex_pheno_file, select = c("sample", "_study"), data.table = FALSE,
+                 colClasses = "character")
+  pheno$sample[pheno[["_study"]] %in% study]
+}
+
 read_source <- function(path, opts) {
   if (grepl("\\.rdata$", path, ignore.case = TRUE)) read_rdata(path, opts$objects)
-  else read_text(path, isTRUE(opts$transpose), opts$col_pattern)
+  else read_text(path, isTRUE(opts$transpose), if (!is.null(opts$study)) study_samples(opts$study))
 }
 
 # ---- Per-source options ----
-# transpose: file is samples x genes. col_pattern: sample columns to read. objects: RData objects to use.
+# transpose: file is samples x genes. objects: RData objects to use.
+# study: _study values (tcga_target_gtex_pheno_file) of the TcgaTargetGtex sample columns to read.
 # keep: function(samples, src) -> logical, selects this row's samples when files are shared.
-# units: overrides the spreadsheet's Preferred Expression Version.
+# units: overrides the spreadsheet's Expression Units ("," separated, one per file, for
+# sources with more than one Expression Path file).
+# file_opts: for sources with more than one Expression Path file, one list per file (NULL for none) of
+# options that replace the source's for that file.
 dmc_keep <- function(model_type) function(samples, src) {
   cm <- read.csv(dmc_master_file, colClasses = "character")
   cm$ModelType[match(samples, cm$PfizerName)] %in% model_type
@@ -152,33 +170,50 @@ prc_keep <- function(species, tissue = NULL) function(samples, src) {
   ss <- src$env$sample_summary[samples, , drop = FALSE]
   ss$Species.Strains.Hosts %in% species & (if (is.null(tissue)) TRUE else ss$Tissue %in% tissue)
 }
-hcmi_keep <- function(type_pattern) function(samples, src) {
-  meta <- read.delim(hcmi_meta_file, check.names = FALSE, colClasses = "character")
-  meta <- meta[match(samples, rownames(meta)), ]
-  meta$cohort %in% "HCMI-CMDC" & grepl(type_pattern, meta$type)
+
+# HCMI Specimen.Type -> OTAv3 HCMI data source: 
+# 3D -> organoid; 
+# 2D, cell line or adherent suspension -> cell line; 
+# original cells, pleural effusion or solid tissue -> patient. 
+# Anything else (Unknown) -> NA.
+# This ends up with the following
+# HCMI organoid (571): 3D Organoid (542), 3D Neurosphere (28), 3D Air-Liquid Interface Organoid (1)
+# HCMI cell line (116) | Adherent Cell Line (93), 2D Modified Conditionally Reprogrammed Cells (16), Mixed Adherent Suspension (7)
+# HCMI patient (462) | Solid Tissue (444), Human Original Cells (16), Pleural Effusion (2)
+# none (4) | Unknown
+hcmi_specimen_class <- function(type) {
+  ifelse(grepl("^3D ", type), "organoid",
+         ifelse(grepl("^2D |Cell Line|Adherent Suspension", type), "cell line",
+                ifelse(type %in% c("Human Original Cells", "Pleural Effusion", "Solid Tissue"), "patient", NA_character_)))
 }
+hcmi_keep <- function(specimen_class) function(samples, src) {
+  meta <- read.delim(hcmi_meta_file, check.names = FALSE, colClasses = "character")
+  hcmi_specimen_class(meta$Specimen.Type[match(samples, meta$Sample.ID)]) %in% specimen_class
+}
+
 prc_objects <- c("TPM_all_hg38", "TPM_all_xeno")
 
 source_opts <- list(
   "DMC26Q3 cell line" = list(transpose = TRUE, keep = dmc_keep("Cell Line")),
   "DMC26Q3 organoid"  = list(transpose = TRUE, keep = dmc_keep("Organoid")),
-  "GTEX"              = list(col_pattern = "^GTEX-"),
-  # Spreadsheet says TPM, but XenoSTART_log2TPM_mat.RData (combine_xenostart_tpm.R) is log2(TPM + 1)
-  # "XenoSTART"         = list(units = "log2(TPM+1)"),
+  "GTEX"              = list(study = "GTEX"),
+  # Expression Path is the BayesPrism tumor file, then TcgaTargetGtex (as for GTEX) for the TCGA and
+  # TARGET samples it lacks (normals).
+  "TCGATarget"        = list(file_opts = list(NULL, list(study = c("TCGA", "TARGET")))),
   "PRC26Q1_CDX"       = list(objects = prc_objects, keep = prc_keep("CDX")),
   "PRC26Q1_PDX"       = list(objects = prc_objects, keep = prc_keep("PDX")),
   "PRC26Q1_celline"   = list(objects = prc_objects, keep = prc_keep("Human", "Cell_line")),
   "PRC26Q1_patient"   = list(objects = prc_objects, keep = prc_keep("Human", "Tumor")),
   # hcmi_tpmqn is already log2(TPM + 1) quantile-normalized
-  "HCMI organoid"     = list(objects = "hcmi_tpmqn", keep = hcmi_keep("Organoid"), units = "log2(TPM+1)"),
-  "HCMI patient"      = list(objects = "hcmi_tpmqn", keep = hcmi_keep("^patient$"), units = "log2(TPM+1)"),
-  "HCMI cell line"    = list(objects = "hcmi_tpmqn", keep = hcmi_keep("^cell_line$"), units = "log2(TPM+1)")
+  "HCMI organoid"     = list(objects = "hcmi_tpmqn", keep = hcmi_keep("organoid")),
+  "HCMI patient"      = list(objects = "hcmi_tpmqn", keep = hcmi_keep("patient")),
+  "HCMI cell line"    = list(objects = "hcmi_tpmqn", keep = hcmi_keep("cell line"))
 )
 
-# Units of a data source: the source_opts override, else the spreadsheet's Preferred Expression Version
+# Units of a data source: the source_opts override, else the spreadsheet's Expression Units
 source_units <- function(row) {
   u <- source_opts[[row[["Data Source Name"]]]]$units
-  if (!is.null(u)) u else row[["Preferred Expression Version"]]
+  if (!is.null(u)) u else row[["Expression Units"]]
 }
 
 # ---- Expression values ----
@@ -196,7 +231,7 @@ collapse_genes <- function(m, std) {
 
   
 # Converts values to log2(TPM + 1), the scale of the QN target. units is the spreadsheet's
-# Preferred Expression Version (or a source_opts override); CPM is treated like TPM for the following reasons: 
+# Expression Units (or a source_opts override); CPM is treated like TPM for the following reasons: 
 #
 # **1. TPM can't be computed from CPM alone.** You need a length for every gene measured:
 # CPM_i = count_i / Σ count_j × 1e6
@@ -226,7 +261,7 @@ collapse_genes <- function(m, std) {
 
 to_log2tpm1 <- function(x, units) {
   u <- tolower(gsub("\\s", "", units))
-  if (is.na(u)) stop("no units given; set Preferred Expression Version or a units override")
+  if (is.na(u)) stop("no units given; set Expression Units or a units override")
   if (grepl("log2?\\(tpm\\+1\\)", u)) return(x)
   if (u == "log2(tpm+0.001)") return(log2(pmax(2^x - 0.001, 0) + 1))
   if (u %in% c("tpm", "lineartpm", "cpm")) return(log2(x + 1))
@@ -255,7 +290,9 @@ gene_name_tables <- function(ds, raw, std, status) {
       n_approved = sum(status == "approved"),
       n_prev_symbol = sum(status == "prev_symbol"),
       n_alias = sum(status == "alias"),
-      n_unresolved = sum(status == "unresolved")),
+      n_unresolved = sum(status == "unresolved"),
+      # Distinct standardized genes from resolved names (an HGNC approved symbol)
+      n_resolved_after = length(unique(std[status != "unresolved"]))),
     collapsed = data.frame(dataset = rep(ds, sum(multi)), std = std[multi], raw = raw[multi],
                            status = status[multi], stringsAsFactors = FALSE),
     unresolved = data.frame(dataset = rep(ds, length(unresolved)), gene = unresolved, stringsAsFactors = FALSE))

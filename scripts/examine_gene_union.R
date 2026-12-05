@@ -3,6 +3,7 @@
 #   - UpSet plot of the genes shared between the reference datasets
 #   - Number of genes found in exactly / at least k datasets across all genemap files
 #   - Per-gene dataset membership (ref_genes_file), whose in_any_ref picks the "ref" QN genes
+#   - Barplot and table (ref_gene_overlap.tsv) of each dataset's genes in that reference gene set
 # Tables are written to OTAv3_genemaps/summary_files.
 # Datasets are named by file (e.g. DMC26Q3_cell_line_genemap.Rdata -> DMC26Q3_cell_line).
 # Every file is loaded in full to get its genes, so this takes a while. Run from OTAv3_data.
@@ -116,5 +117,46 @@ p <- ggplot(d, aes(factor(k), value)) +
         plot.title = element_text(face = "bold"))
 ggsave(file.path(plot_dir, "genes_per_n_datasets_barplot.png"), p,
        width = 3 + 0.35 * n_ds, height = 7, dpi = 150, bg = "white")
+
+# ---- Overlap of each dataset with the reference gene set ----
+# The reference set is the "ref" QN gene set: genes in at least one reference dataset (in_any_ref).
+# Datasets in spreadsheet order; reference datasets (*) are entirely in it by definition.
+ref_genes <- gene_tab$gene[gene_tab$in_any_ref]
+n_ref <- length(ref_genes)
+sheet_order <- safe_name(read_sources()[["Data Source Name"]])
+ds_order <- c(intersect(sheet_order, names(gene_sets)), setdiff(names(gene_sets), sheet_order))
+ov <- data.frame(dataset = ds_order, n_genes = lengths(gene_sets[ds_order]),
+                 n_in_ref = vapply(gene_sets[ds_order], function(g) sum(g %in% ref_genes), integer(1)))
+ov$pct_of_ref <- round(100 * ov$n_in_ref / n_ref, 1)
+write.table(ov, file.path(summary_subdir(in_dir), "ref_gene_overlap.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+ov$name <- factor(ifelse(ov$dataset %in% ref_datasets, paste0(ov$dataset, "*"), ov$dataset),
+                  levels = ifelse(ov$dataset %in% ref_datasets, paste0(ov$dataset, "*"), ov$dataset))
+ov$label <- paste0(scales::comma(ov$n_in_ref, accuracy=1), " (", round(100 * ov$n_in_ref / n_ref), "%)")
+# Labels sit inside tall bars (white) and above short ones (dark), so none cross the reference line
+ov$inside <- ov$n_in_ref > 0.3 * n_ref
+p <- ggplot(ov, aes(name, n_in_ref)) +
+  geom_col(fill = "#2a78d6", width = 0.7) +
+  geom_hline(yintercept = n_ref, linetype = "dashed", colour = "#3d3d3d", size = 0.5) +
+  annotate("text", x = nrow(ov) + 0.45, y = n_ref, hjust = 1, vjust = -0.6, size = 3.3, colour = "#3d3d3d",
+           label = paste0("Reference set: ", scales::comma(n_ref), " genes")) +
+  geom_text(data = ov[ov$inside, ], aes(label = label), angle = 90, hjust = 1.08, vjust = 0.5, size = 2.8,
+            colour = "white") +
+  geom_text(data = ov[!ov$inside, ], aes(label = label), angle = 90, hjust = -0.08, vjust = 0.5, size = 2.8,
+            colour = "#3d3d3d") +
+  scale_y_continuous(labels = scales::label_comma(), expand = expansion(mult = c(0, 0.08))) +
+  labs(x = NULL, y = "Genes in the reference set",
+       title = "Genes of each data source in the reference gene set",
+       subtitle = paste0("Reference set: genes in at least one reference dataset (*). ",
+                         "Labels: genes in the reference set (% of the reference set)")) +
+  theme_minimal(base_size = 11) +
+  theme(panel.grid.major.x = element_blank(), panel.grid.minor = element_blank(),
+        panel.grid.major.y = element_line(colour = "#e6e6e6", size = 0.3),
+        plot.margin = margin(10, 20, 10, 10),
+        axis.text = element_text(colour = "#3d3d3d"),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        plot.title = element_text(face = "bold"),
+        plot.subtitle = element_text(colour = "#3d3d3d", size = 9))
+ggsave(file.path(plot_dir, "ref_gene_overlap_barplot.png"), p,
+       width = 3 + 0.4 * nrow(ov), height = 6, dpi = 150, bg = "white")
 
 message("Wrote plots to ", plot_dir, " and tables to ", summary_subdir(in_dir))
