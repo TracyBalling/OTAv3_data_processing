@@ -1,3 +1,30 @@
+12/7/2026
+Checking and cleaning up metadata for XenoSTART (/LJ/CompBio2/share/data/omics/XenoSTART/v20210305/metadata/XenoSTART XPDX Annotation Table.v20220525.xlsx)
+Most of the excel sheets have a SUBTYPE_KEY table alongside the metadata table with long form names of codes used as the clinical_subtype annotations in the table.  Some sheets are missing this key, so I asked Claude to check if the codes used on those sheets were found in the SUBTYPE_KEY tables in other sheets.  Below are the results: 
+
+Only for adenocarcinoma (`AC`) and cholangiocarcinoma (`CCA`). Of the subtypes left unmapped or partly mapped by their own sheet's key, these match a code from another sheet:
+
+| Sheet | Clinical subtype | Models | Code found on other sheets |
+|---|---|---|---|
+| GASTRIC (no key) | `AC` | 25 | `AC` = Adenocarcinoma (7 sheets: AMPULLARY, CERVICAL, COLORECTAL, ESOPHAGEAL, HEADNECK, LUNG, UTERINE) |
+| PROSTATE (no key) | `AC` | 4 | `AC` = Adenocarcinoma |
+| SMALL BOWEL (no key) | `AC` | 3 | `AC` = Adenocarcinoma |
+| SMALL BOWEL (no key) | `Duodenal AC` | 2 | `AC` = Adenocarcinoma |
+| LIVER (no key) | `HCCA/CCA` | 1 | `CCA` = Cholangiocarcinoma (BILE DUCT) |
+| OVARY (key has no `AC`) | `CS (AC)` | 2 | `AC` = Adenocarcinoma, so it would become `Carinosarcoma (Adenocarcinoma)` |
+
+`AC` means Adenocarcinoma on all 7 sheets whose key lists it, so filling these in is safe. The one code that differs between sheets is `CS`: OVARY's key says "Carinosarcoma" (a typo) and UTERINE's says "Carcinosarcoma".
+
+**No match on any sheet:**
+- **OVARY:** `SC` (85), `SC*` (7), `SC**` (8), `OT` (1). Probably serous carcinoma and "other", but no sheet defines them.
+- **UTERINE:** `PC` (19).
+- **LIVER:** `HCC` and the `HCCA` part of `HCCA/CCA`.
+- **LUNG:** `NSCLC` in `NSCLC-AC`/`NSCLC-SCC` (90). The LUNG key spells it `NSCL`; no sheet has `NSCLC`.
+- **SARCOMA:** `LU Sarcoma` (`LU` is the lung site code, not a subtype code).
+- **BREAST and RENAL:** their subtypes are written out in full (LUMINAL A, Clear Cell Renal Cell Carcinoma, …), so there's nothing to look up.
+- **Leftovers that aren't codes:** `(Adult)`/`(Ped)` in sarcoma subtypes and the site part of `NE-PR`, `NE-BR`, etc.
+
+
 11/18/2026
 
 To run analysis from beginning, these are the steps: 
