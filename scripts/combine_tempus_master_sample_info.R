@@ -36,7 +36,7 @@ options(width = 250)
 tempus_dir <- "/LJ/CompBio2/share/data/omics/TEMPUS"
 # In order of preference: the second is used only if the first has no master_sample_info*.csv.
 # Samples missing from the file used are excluded, not taken from the other directory.
-master_subdirs <- c("Pfizer_QC_ingest", "Pfizer_Advanced_Molecular_Data_Package")
+master_subdirs <- c("Pfizer_Advanced_Molecular_Data_Package")#, "Pfizer_QC_ingest")
 log2tpm_file <- file.path(tempus_dir, "PanCancer_Analysis/InstaPrism/CSE/TEMPUS_PanCan_UT2026_PancanKRASi_SpatialPilotQ126/Log2TPM/V2",
                           "Cancer_cell_specific_expression.Log2TPM.InstaPrism.TEMPUS.PanCan.UT2026.PancanKRASi.SpatialPilotQ126_deconv_by_pancan.d4c.cca.v2.sex.chr.included.txt")
 otav2_tsv_file <- "/LJ/CompBio2/work/ballit03/data/OTAv2_sample_metadata_20260320.tsv"
