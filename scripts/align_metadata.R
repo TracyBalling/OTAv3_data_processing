@@ -7,16 +7,16 @@
 # -> PATIENT_ID -> patient file). The curated OTAv2 metadata is also used for any sample it covers.
 # Core columns are harmonized to the OTAv2 vocabulary (Cohort, Tissue_Origin, Sample_Type,
 # Clinical_PreClinical, Tumor_Normal, ...). OTAv2 values are used where present; otherwise
-# Tissue_Origin comes from OncotreeLineage or from Cancer_Type via value_mappings.csv.
+# Tissue_Origin comes from OncotreeLineage or from Cancer_Type via value_mappings.tsv.
 # The harmonization tables are read from reference_files:
-#   core_candidates.csv            metadata columns each core column is picked from (core_candidates)
-#   value_mappings.csv             raw -> aligned values of the core columns (Data Category -> default
+#   core_candidates.tsv            metadata columns each core column is picked from (core_candidates)
+#   value_mappings.tsv             raw -> aligned values of the core columns (Data Category -> default
 #                                  Sample_Type and Clinical_PreClinical, Cancer_Type -> Tissue_Origin, Sex,
 #                                  Primary_Metastatic, Tumor_Normal; see map_values)
 #   column_mapping_reference.tsv   a reviewed copy of column_mapping.tsv (below)
 # OTAv3 column names are as in column_mapping_reference.tsv: words start with a capital letter and are
 # separated by "_" (Sample_ID, Data_Source, Patient_ID, Sample_Collection_Site, ...).
-# The OTAv3 metadata (OTAv3_meta.csv) merges the harmonized core columns with the columns mapped in
+# The OTAv3 metadata (OTAv3_meta.tsv) merges the harmonized core columns with the columns mapped in
 # column_mapping_reference.tsv. Each OTAv3 column
 # holds the "|"-separated unique values of the metadata columns mapped to it, with each value replaced by
 # its harmonized value where it has one (see harmonize_values) and kept raw otherwise. Samples with no
@@ -25,7 +25,7 @@
 # Writes to out_dir (OTAv3_metadata):
 #   green/ or red/<Data Source Name>_metadata.tsv  OTAv3 columns + every matched column from that
 #                                                   source's files, by Pfizer privacy category
-#   summary_files/OTAv3_meta.csv              OTAv3 columns for all sources
+#   summary_files/OTAv3_meta.tsv              OTAv3 columns for all sources
 #   summary_files/metadata_report.tsv         samples matched and not matched per source and metadata file,
 #                                             and sample IDs duplicated within the source's expression file
 #   summary_files/mapping_files/tissue_origin_mapping.tsv, cancer_type_mapping.tsv  raw column and value ->
@@ -33,7 +33,7 @@
 #   summary_files/tissue_origin_by_data_source.tsv  number of samples per Tissue_Origin (rows) and data
 #                                             source (columns)
 #   summary_files/mapping_files/<column>_mapping.tsv  data_source, file, raw_column, raw_value, clean_value, needs_review (N if clean is
-#                                             the same or very close to raw, or from value_mappings.csv; else Y),
+#                                             the same or very close to raw, or from value_mappings.tsv; else Y),
 #                                             n_samples per source, for the categorical core columns in value_map_cols
 #   summary_files/column_mapping.tsv          every column of each source's metadata files, whether it was
 #                                             joined, which core column(s) harmonize picks it for and
@@ -42,7 +42,7 @@
 #                                             for samples with no metadata value: "default" from the
 #                                             otav3_data_sources.xlsx columns (Data Source Name, Data
 #                                             Category) or constants (file and column empty), "derived"
-#                                             from Cancer_Type (Tissue_Origin, via value_mappings.csv) or the
+#                                             from Cancer_Type (Tissue_Origin, via value_mappings.tsv) or the
 #                                             sample IDs (column Sample_ID of the aligned expression file),
 #                                             with the number of samples and the values filled in
 #   summary_files/otav2_overlap.tsv          samples per source and cohort found / not found in the OTAv2
@@ -54,13 +54,13 @@
 #   summary_files/otav2_missing_from_otav3.tsv  OTAv2 cohort, sample ID, lineage, Sample_Type and Tumor_Normal
 #                                             of the OTAv2 samples in no checked source (the n_missing_from_otav3
 #                                             samples)
-#   summary_files/missing_values_by_column.tsv  for each OTAv3_meta.csv column, whether it is required
+#   summary_files/missing_values_by_column.tsv  for each OTAv3_meta.tsv column, whether it is required
 #                                             (reference_files/OTAv3_metadata_model_v1.xlsx) and the data
 #                                             sources with samples missing a value (required columns first), and
 #                                             one column per data source with the raw <file>:<column>(s) behind it
 #   summary_files/duplicated_sample_ids.tsv  number of sample IDs found in each combination of data sources
 # Each OTAv3 column is filled from the column_mapping_reference.tsv columns first. With --use_candidates
-# (default TRUE) the core_candidates.csv columns (and the sources' meta_opts candidates) then fill the
+# (default TRUE) the core_candidates.tsv columns (and the sources' meta_opts candidates) then fill the
 # samples the reference gave no value; with --use_candidates=FALSE only the reference columns, defaults
 # and derived values are used.
 # Default values for samples with no metadata value come from the data-source spreadsheet: Data Category
@@ -72,6 +72,12 @@
 # (expr_dir default OTAv3_qn_ref).
 
 source("scripts/otav3_common.R")
+# Reference files #--------------------------------------------------------------------------
+reference_dir <- "reference_files"
+metadata_model_file <- file.path(reference_dir, "OTAv3_metadata_model_v1_20261211_035236.xlsx")
+column_ref_file <- file.path(reference_dir, "column_mapping_12102026.tsv")
+core_candidates_file <- file.path(reference_dir, "core_candidates.tsv")
+value_mappings_file <- file.path(reference_dir, "value_mappings_20261211_035236.csv")
 
 args <- commandArgs(trailingOnly = TRUE)
 # --use_candidates=FALSE or --use_candidates FALSE
@@ -276,10 +282,6 @@ pick_source <- function(joined_meta, cand, norm = identity) {
 
 pick <- function(joined_meta, cand, norm = identity) pick_source(joined_meta, cand, norm)$value
 
-# Reference tables (in reference_dir, read in row order): the columns cols of file, as text
-reference_dir <- "reference_files"
-core_candidates_file <- file.path(reference_dir, "core_candidates.csv")
-value_mappings_file <- file.path(reference_dir, "value_mappings_20261210_042814.csv")
 read_reference <- function(file, cols) {
   tab <- fread(file, data.table = FALSE, colClasses = "character")
   missing <- setdiff(cols, names(tab))
@@ -328,7 +330,7 @@ lineage_from_text <- function(x, ds = NA_character_) map_values("Tissue_Origin",
 timepoint_re <- "^.*_(Baseline|BASELINE|EoT|PD|Pre|Post|[0-9]+weeks)$"
 
 # Metadata columns each core column is picked from (one row per OTAv3_column and metadata_column in
-# core_candidates_file, in order of preference; the core columns' order is their order in OTAv3_meta.csv),
+# core_candidates_file, in order of preference; the core columns' order is their order in OTAv3_meta.tsv),
 # and the normalization of their values in data source ds (value_mappings). Tissue_Origin also comes from
 # Cancer_Type and Tumor_Normal from OncotreePrimaryDisease. Sources can add columns used by their core
 # function (meta_opts candidates). Also used for column_mapping.tsv and the <column>_mapping.tsv tables.
@@ -425,7 +427,12 @@ harmonize <- function(joined_meta, ds, src, opts, expr_file) {
     stringsAsFactors = FALSE)
   if (!is.null(opts$core)) {
     new <- opts$core(core, joined_meta)
-    for (col in opts$id_derived) {
+    # Columns in opts$derived are recorded for every sample (map_reference adds the value to the mapped ones)
+    if (!is.null(opts$derived)) {
+      d <- opts$derived(new, ds)
+      for (col in names(d)) record(col, d[[col]], "derived", expr_file, "Sample_ID")
+    }
+    for (col in setdiff(opts$id_derived, names(opts$derived))) {
       changed <- ifelse(is.na(core[[col]]) | is.na(new[[col]]), is.na(core[[col]]) != is.na(new[[col]]),
                         core[[col]] != new[[col]])
       record(col, ifelse(changed, new[[col]], NA), "derived", expr_file, "Sample_ID")
@@ -445,7 +452,7 @@ filled_rows <- function(filled, ota, cols, ds) {
     k <- filled$OTAv3_column == col
     final[k] <- ota[[col]][filled$sample[k]]
   }
-  f <- filled[!is.na(final) & final == filled$value, ]
+  f <- filled[!is.na(final) & mapply(function(v, x) v %in% strsplit(x, "|", fixed = TRUE)[[1]], filled$value, final), ]
   k <- match(f$joined_column, cols$joined_column, incomparables = NA)
   f$file[!is.na(k)] <- cols$file[k[!is.na(k)]]
   f$column[!is.na(k)] <- cols$column[k[!is.na(k)]]
@@ -498,12 +505,12 @@ very_close <- function(raw, clean) {
 }
 
 # Count samples per raw -> clean value and write the table; missing file, column and values are <none>.
-# value_col: the OTAv3_column of value_mappings.csv the raw values are mapped with. needs_review is N if the
-# clean value is the same or very close to the raw value, or is what value_mappings.csv maps the raw value
+# value_col: the OTAv3_column of value_mappings.tsv the raw values are mapped with. needs_review is N if the
+# clean value is the same or very close to the raw value, or is what value_mappings.tsv maps the raw value
 # to (for the data source); otherwise Y. A clean value with several "|"-separated values is always Y, and so
 # is a clean value not in the Accepted_values column of the sheet named value_col in metadata_model_file (no
 # check if the workbook has no such sheet).
-metadata_model_file <- file.path(reference_dir, "OTAv3_metadata_model_v1_20261210_042814.xlsx")
+
 model_sheets <- excel_sheets(metadata_model_file)
 accepted_values <- function(col) {
   if (!col %in% model_sheets) return(NULL)
@@ -543,16 +550,16 @@ write_value_mapping <- function(rows, name, value_col = name) {
 value_map_cols <- c("Sample_Type", "Clinical_PreClinical", "Tumor_Normal", "Primary_Metastatic", "Sex", "PAM50",
                     "Timepoint")
 
-# ---- OTAv3_meta.csv columns ----
+# ---- OTAv3_meta.tsv columns ----
 # column_mapping_reference.tsv is column_mapping.tsv with OTAv3_column reviewed and OTAv3_column_add added,
-# each naming the OTAv3_meta.csv column(s) ("|"-separated) a source's metadata column feeds. Rows
+# each naming the OTAv3_meta.tsv column(s) ("|"-separated) a source's metadata column feeds. Rows
 # with no file and column give the source a constant value (top_values). Names differing only in case or
 # underscores (HER2_STATUS, HER2_Status) are merged under the core column name (names(core_candidates))
 # or else their most frequent spelling. Names that don't follow the OTAv3 convention (words starting with
-# a capital letter or digit, separated by "_") are reported. Sample_ID is skipped since OTAv3_meta.csv is
+# a capital letter or digit, separated by "_") are reported. Sample_ID is skipped since OTAv3_meta.tsv is
 # keyed by the expression Sample_ID. Rows reviewed on an earlier OTAv2 metadata file
-# (OTAv2_sample_metadata_<date>.csv) apply to the current one, otav2_meta_file.
-column_ref_file <- file.path(reference_dir, "column_mapping_12092026.tsv")
+# (OTAv2_sample_metadata_<date>.tsv) apply to the current one, otav2_meta_file.
+
 otav3_name_re <- "^[A-Z0-9][A-Za-z0-9]*(_[A-Z0-9][A-Za-z0-9]*)*$"
 name_key <- function(x) tolower(gsub("_", "", x))
 
@@ -661,6 +668,7 @@ map_reference <- function(ref, core, joined_meta, cols, join_values, opts) {
   mismatch <- list()
   used <- list()
   traced <- list()
+  derived_added <- list()
   for (tc in unique(ref$OTAv3_column)) {
     is_core <- tc %in% names(core)
     i <- which(ref$OTAv3_column == tc & found)
@@ -706,6 +714,14 @@ map_reference <- function(ref, core, joined_meta, cols, join_values, opts) {
     }
     if (is_core) m <- harmonize_values(m, tc, core, joined_meta, opts)
     u <- lapply(seq_len(n), function(r) { x <- m[r, ]; unique(x[!is.na(x)]) })
+    # Values the source derives from the sample IDs (opts$derived) are added to the mapped ones, except where a
+    # priority column of the reference already gave the sample a value
+    dv <- if (!is.null(opts$derived)) opts$derived(core, core$Data_Source[1])[[tc]]
+    if (!is.null(dv)) {
+      add <- !is.na(dv) & !(if (any(is.finite(tier))) taken else FALSE)
+      u[add] <- Map(function(x, y) unique(c(x, y)), u[add], dv[add])
+      derived_added[[tc]] <- add
+    }
     has <- lengths(u) > 0
     merged <- ifelse(has, vapply(u, paste, character(1), collapse = "|"), NA_character_)
     if (is_core) out[[tc]][has] <- merged[has] else out[[tc]] <- merged
@@ -715,7 +731,8 @@ map_reference <- function(ref, core, joined_meta, cols, join_values, opts) {
                                    n_sample_ids = length(unique(ids)),
                                    n_sample_ids_mismatched = length(unique(ids[lengths(u) > 1])))
   }
-  list(meta = out, mismatch = do.call(rbind, mismatch), not_found = label[!found], used = used, traced = traced)
+  list(meta = out, mismatch = do.call(rbind, mismatch), not_found = label[!found], used = used, traced = traced,
+       derived_added = derived_added)
 }
 
 # ---- Per-source options ----
@@ -735,11 +752,15 @@ meta_opts <- list(
     key = function(ids) sub("^[A-Z-]+_RNA_(ST[0-9A-Z]+)_.*$", "\\1", ids),
     reader = read_xenostart,
     id_derived = c("Cancer_Type", "Tissue_Origin"),
-    core = function(core, joined_meta) {
-      ds <- core$Data_Source[1]
+    # Derived from the site code of the sample ID; OTAv3_meta.tsv has these values as well as the metadata ones
+    derived = function(core, ds) {
       site <- map_values("Cancer_Type", sub("_.*", "", core$Sample_ID), ds)
-      core$Cancer_Type <- coalesce(core$Cancer_Type, site)
-      core$Tissue_Origin <- coalesce(core$Tissue_Origin, lineage_from_text(site, ds))
+      list(Cancer_Type = site, Tissue_Origin = lineage_from_text(site, ds))
+    },
+    core = function(core, joined_meta) {
+      d <- meta_opts[["XenoSTART"]]$derived(core, core$Data_Source[1])
+      core$Cancer_Type <- coalesce(core$Cancer_Type, d$Cancer_Type)
+      core$Tissue_Origin <- coalesce(core$Tissue_Origin, d$Tissue_Origin)
       core
     }),
   # Expression IDs add the passage (AD10272P0, AD10272BP6) to the metadata SAMPLE_NAME/SampleName
@@ -874,7 +895,7 @@ for (i in seq_len(nrow(sources))) {
                                    core_columns_of(cols$joined_to[key], opts))
 
   # Candidate columns per core column: the joined columns column_mapping_reference.tsv maps to it first (in
-  # reference order), then the core_candidates.csv columns if use_candidates
+  # reference order), then the core_candidates.tsv columns if use_candidates
   # (priority columns first)
   ref_ds <- column_ref[column_ref$data_source == ds & !is.na(column_ref$column), ]
   ref_ds <- ref_ds[order(ref_ds$priority, na.last = TRUE), ]
@@ -972,6 +993,11 @@ for (i in seq_len(nrow(sources))) {
     k <- col %in% opts$id_derived & is.na(tr$raw_column)
     tr$raw_column[k] <- "<Sample_ID_derived>"
     tr$raw_value[k] <- sub("_.*", "", ota$Sample_ID[k])
+    # Derived values added to metadata ones are listed after them
+    a <- mr$derived_added[[col]]
+    k <- if (is.null(a)) rep(FALSE, nrow(tr)) else a & !k
+    tr$raw_column[k] <- paste0(tr$raw_column[k], "|<Sample_ID_derived>")
+    tr$raw_value[k] <- paste0(tr$raw_value[k], "|", sub("_.*", "", ota$Sample_ID[k]))
     tr
   }
   cancer_rows[[ds]] <- default_rows(id_derived(all_sources(trace_rows(ct, ota$Cancer_Type, cols, ds), "Cancer_Type"),
@@ -992,7 +1018,7 @@ sample_meta <- as.data.frame(rbindlist(meta_rows, fill = TRUE))
 meta_cols <- unique(c("Sample_ID", "Data_Source", names(core_candidates), column_ref$OTAv3_column))
 for (cn in setdiff(meta_cols, names(sample_meta))) sample_meta[[cn]] <- NA_character_
 sample_meta <- sample_meta[, meta_cols]
-fwrite(sample_meta, file.path(summary_dir, "OTAv3_meta.csv"), na = "")
+fwrite(sample_meta, file.path(summary_dir, "OTAv3_meta.tsv"), na = "", sep="\t")
 write.table(do.call(rbind, report_rows), file.path(summary_dir, "metadata_report.tsv"), sep = "\t", quote = FALSE,
             row.names = FALSE, na = "")
 
@@ -1003,7 +1029,7 @@ if (length(mismatch)) {
   write.table(mismatch, file.path(summary_dir, "value_mismatches.tsv"), sep="\t", quote=FALSE, row.names=FALSE, na="")
 }
 
-# Raw column and value -> clean value counts per source, to review the value_mappings.csv Tissue_Origin rows and the OTAv2 values
+# Raw column and value -> clean value counts per source, to review the value_mappings.tsv Tissue_Origin rows and the OTAv2 values
 write_value_mapping(tissue_rows, "tissue_origin", "Tissue_Origin")
 write_value_mapping(cancer_rows, "cancer_type", "Cancer_Type")
 
@@ -1056,12 +1082,12 @@ write.table(missing_otav2, file.path(summary_dir, "otav2_missing_from_otav3.tsv"
             row.names = FALSE)
 message(nrow(missing_otav2), " OTAv2 samples are in no OTAv3 data source (otav2_missing_from_otav3.tsv)")
 
-# For each OTAv3_meta.csv column, whether metadata_model_file marks it Required (Y/N; empty if the column
+# For each OTAv3_meta.tsv column, whether metadata_model_file marks it Required (Y/N; empty if the column
 # is not in the model) and the data sources with samples missing a value (empty) as "|"-separated "<source> (<n missing> of <n samples>)", in spreadsheet order
 metadata_model <- as.data.frame(read_excel(metadata_model_file, sheet = 1, col_types = "text"))
 required <- setNames(trimws(metadata_model$Required), trimws(metadata_model$OTAv3_column))
 not_in_meta <- setdiff(names(required), names(sample_meta))
-if (length(not_in_meta)) message(basename(metadata_model_file), " columns not in OTAv3_meta.csv: ",
+if (length(not_in_meta)) message(basename(metadata_model_file), " columns not in OTAv3_meta.tsv: ",
                                  paste(not_in_meta, collapse = ", "))
 is_missing <- function(x) is.na(x) | trimws(x) == ""
 source_f <- factor(sample_meta$Data_Source, levels = unique(sample_meta$Data_Source))
@@ -1101,5 +1127,5 @@ if (length(dup_ids)) {
   print(dup_table, row.names = FALSE)
 }
 if (length(skipped)) message("Skipped (no aligned expression file): ", paste(skipped, collapse = ", "))
-message("Wrote ", nrow(sample_meta), " samples to ", file.path(summary_dir, "OTAv3_meta.csv"))
+message("Wrote ", nrow(sample_meta), " samples to ", file.path(summary_dir, "OTAv3_meta.tsv"))
 

@@ -24,10 +24,10 @@ source("scripts/otav3_common.R")
 
 args <- commandArgs(trailingOnly = TRUE)
 mapping_file <- if (length(args) >= 1) args[1] else
-  "OTAv3_metadata/summary_files_12082026/mapping_files/tissue_origin_mapping_12092026.xlsx"
+  "OTAv3_metadata/summary_files/mapping_files/tissue_origin_mapping_12102026_v2.xlsx"
 reference_dir <- "reference_files"
-model_file <- file.path(reference_dir, "OTAv3_metadata_model_v1.xlsx")
-value_mappings_file <- file.path(reference_dir, "value_mappings.csv")
+model_file <- file.path(reference_dir, "OTAv3_metadata_model_v1_20261211_035236.xlsx")
+value_mappings_file <- file.path(reference_dir, "value_mappings_20261211_035236.csv")
 column <- "Tissue_Origin"
 stamp <- format(Sys.time(), "%Y%m%d_%H%M%S")
 
@@ -96,10 +96,10 @@ global_ok <- n_clean[key] == 1 & is.na(mapply(existing_value, todo$raw_value, ""
 new_rows <- rbind(
   if (any(global_ok)) data.frame(data_source = NA_character_, OTAv3_column = column,
                                  raw_value = todo$raw_value[global_ok], aligned_value = todo$clean_value[global_ok],
-                                 match = "exact", stringsAsFactors = FALSE),
+                                 match = "exact", Notes = NA_character_, stringsAsFactors = FALSE),
   if (any(!global_ok)) data.frame(data_source = todo$data_source[!global_ok], OTAv3_column = column,
                                   raw_value = todo$raw_value[!global_ok], aligned_value = todo$clean_value[!global_ok],
-                                  match = "exact", stringsAsFactors = FALSE))
+                                  match = "exact", Notes = NA_character_, stringsAsFactors = FALSE))
 new_rows <- unique(new_rows)
 message(nrow(new_rows), " new ", column, " rows for ", file.path(reference_dir), "/value_mappings_", stamp, ".csv (",
         sum(is.na(new_rows$data_source)), " for all data sources)")
@@ -107,8 +107,8 @@ message(nrow(new_rows), " new ", column, " rows for ", file.path(reference_dir),
 # ---- Write ----
 last <- max(which(vm$OTAv3_column == column))
 vm_new <- rbind(vm[seq_len(last), ], new_rows, vm[seq_len(nrow(vm))[-seq_len(last)], ])
-out_vm <- file.path(reference_dir, paste0("value_mappings_", stamp, ".csv"))
-fwrite(vm_new, out_vm, na = "", eol = if (crlf) "\r\n" else "\n")
+out_vm <- file.path(reference_dir, paste0("value_mappings_", stamp, ".tsv"))
+fwrite(vm_new, out_vm, na = "", eol = if (crlf) "\r\n" else "\n", sep="\t")
 
 model[[column]] <- data.frame(Accepted_values = c(accepted, new_accepted), stringsAsFactors = FALSE)
 out_model <- file.path(reference_dir, paste0("OTAv3_metadata_model_v1_", stamp, ".xlsx"))
