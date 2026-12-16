@@ -25,7 +25,7 @@ d <- rbind(by_source[, .(data_source, group = groups[1], n = n_in_otav2)],
 d[, data_source := factor(data_source, levels = rev(by_source$data_source))]
 d[, group := factor(group, levels = groups)]
 by_source[, data_source := factor(data_source, levels = levels(d$data_source))]
-by_source[, label := paste0(scales::comma(n_samples), " (", round(100 * frac_in_otav2), "%)")]
+by_source[, label := paste0(scales::comma(n_samples, accuracy = 0), " (", round(100 * frac_in_otav2), "%)")]
 
 p <- ggplot(d, aes(n, data_source, fill = group)) +
   geom_col(position = position_stack(reverse = TRUE), width = 0.7, colour = "white", size = 0.4) +

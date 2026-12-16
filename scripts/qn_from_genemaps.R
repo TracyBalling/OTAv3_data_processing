@@ -231,7 +231,7 @@ for (i in seq_len(nrow(sources))) {
         if (is.na(resolved)) stop("file not found: ", paths[k])
         if (length(paths) > 1) message("  file ", k, ": ", basename(resolved), " (", file_units[k], ")")
         fopts <- c(opts$file_opts[[k]], opts)
-        key <- paste(resolved, deparse(fopts[c("transpose", "study", "objects")]))
+        key <- paste(resolved, deparse(fopts[c("transpose", "study", "sample_type", "objects")]))
         if (!identical(key, cache_key)) {
           src <- NULL; cache_key <- NULL; invisible(gc())
           src <- read_source(resolved, fopts)

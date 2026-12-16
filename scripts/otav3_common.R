@@ -142,21 +142,25 @@ read_rdata <- function(path, obj_names = NULL) {
   list(mat = do.call(cbind, mats), annot = data.frame(gene = genes, stringsAsFactors = FALSE), env = e)
 }
 
-# Sample IDs whose _study in tcga_target_gtex_pheno_file is one of study
-study_samples <- function(study) {
-  pheno <- fread(tcga_target_gtex_pheno_file, select = c("sample", "_study"), data.table = FALSE,
-                 colClasses = "character")
-  pheno$sample[pheno[["_study"]] %in% study]
+# Sample IDs whose _study in tcga_target_gtex_pheno_file is one of study (and, if given, whose
+# _sample_type is one of sample_type)
+study_samples <- function(study, sample_type = NULL) {
+  pheno <- fread(tcga_target_gtex_pheno_file, select = c("sample", "_study", "_sample_type"),
+                 data.table = FALSE, colClasses = "character")
+  ok <- pheno[["_study"]] %in% study
+  if (!is.null(sample_type)) ok <- ok & pheno[["_sample_type"]] %in% sample_type
+  pheno$sample[ok]
 }
 
 read_source <- function(path, opts) {
   if (grepl("\\.rdata$", path, ignore.case = TRUE)) read_rdata(path, opts$objects)
-  else read_text(path, isTRUE(opts$transpose), if (!is.null(opts$study)) study_samples(opts$study))
+  else read_text(path, isTRUE(opts$transpose), if (!is.null(opts$study)) study_samples(opts$study, opts$sample_type))
 }
 
 # ---- Per-source options ----
 # transpose: file is samples x genes. objects: RData objects to use.
 # study: _study values (tcga_target_gtex_pheno_file) of the TcgaTargetGtex sample columns to read.
+# sample_type: with study, only samples with these _sample_type values are read.
 # keep: function(samples, src) -> logical, selects this row's samples when files are shared.
 # units: overrides the spreadsheet's Expression Units ("," separated, one per file, for
 # sources with more than one Expression Path file).
@@ -197,9 +201,9 @@ source_opts <- list(
   "DMC26Q3 cell line" = list(transpose = TRUE, keep = dmc_keep("Cell Line")),
   "DMC26Q3 organoid"  = list(transpose = TRUE, keep = dmc_keep("Organoid")),
   "GTEX"              = list(study = "GTEX"),
-  # Expression Path is the BayesPrism tumor file, then TcgaTargetGtex (as for GTEX) for the TCGA and
-  # TARGET samples it lacks (normals).
-  "TCGATarget"        = list(file_opts = list(NULL, list(study = c("TCGA", "TARGET")))),
+  # Expression Path is the BayesPrism tumor file, then TcgaTargetGtex (as for GTEX) for the TCGA
+  # normal samples it lacks (Solid Tissue Normal only).
+  "TCGATarget"        = list(file_opts = list(NULL, list(study = c("TCGA", "TARGET"), sample_type = "Solid Tissue Normal"))),
   "PRC26Q1_CDX"       = list(objects = prc_objects, keep = prc_keep("CDX")),
   "PRC26Q1_PDX"       = list(objects = prc_objects, keep = prc_keep("PDX")),
   "PRC26Q1_celline"   = list(objects = prc_objects, keep = prc_keep("Human", "Cell_line")),
