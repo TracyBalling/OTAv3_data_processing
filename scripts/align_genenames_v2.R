@@ -10,6 +10,9 @@
 #   source_info the spreadsheet row
 #   samples     the source's sample names (gene maps written before this was added don't have it;
 #               their n_samples in the report comes from the previous gene_name_report.tsv)
+# For a source with more than one Expression Path file, n_after and the after-standardization gene set in the
+# reports are the standardized genes in every file (the genes qn_from_genemaps.R normalizes); the later files'
+# gene names are taken from the gene maps of the data sources that have them as their Expression Path.
 # Run from OTAv3_data.
 
 source("scripts/otav3_common.R")
@@ -99,6 +102,7 @@ diag_rows <- list()
 unresolved_rows <- list()
 before_sets <- list()
 after_sets <- list()
+first_file_sets <- list()
 collapse_rows <- list()
 failed <- character(0)
 
@@ -108,6 +112,17 @@ prev_n_samples <- if (file.exists(report_file)) {
   r <- read.delim(report_file, check.names = FALSE, stringsAsFactors = FALSE)
   setNames(r$n_samples, r$dataset)
 } else integer(0)
+
+# Sample IDs of one expression file as qn_from_genemaps.R (source_matrix) selects them: those opts$keep
+# selects, with leading/trailing whitespace removed
+file_samples <- function(src, opts) {
+  samples <- colnames(src$mat)
+  if (!is.null(opts$keep)) {
+    samples <- samples[opts$keep(samples, src)]
+    message("  kept ", length(samples), " of ", ncol(src$mat), " samples")
+  }
+  trimws(samples)
+}
 
 # Consecutive rows that share a file (DMC, PRC, HCMI) reuse the last read
 cache_key <- NULL
@@ -119,8 +134,9 @@ for (i in seq_len(nrow(sources))) {
   path <- sources[["Expression Path"]][i]
   message("== ", ds)
   if (is.na(path)) { message("  skipped: no Expression Path"); next }
-  # Sources with more than one file (TCGATarget): the gene map is of the first; qn_from_genemaps.R takes
-  # the others' from the data sources that have them as their Expression Path
+  # Sources with more than one file (TCGA, TARGET): the gene map is of the first, but its samples are those of all
+  # the files (as in qn_from_genemaps.R, which takes the genes of the others from the data sources that have
+  # them as their Expression Path)
   path <- resolve_path(expression_paths(sources[i, ])[1])
   if (is.na(path)) {
     message("  FAILED: file not found: ", sources[["Expression Path"]][i])
@@ -142,22 +158,33 @@ for (i in seq_len(nrow(sources))) {
       if (is.null(e$samples)) message("  no sample names saved; n_samples from the previous gene_name_report.tsv")
       rm(e)
     } else {
-      key <- paste(path, deparse(opts[c("transpose", "study", "objects")]))
+      fopts <- c(opts$file_opts[[1]], opts)
+      key <- paste(path, deparse(fopts[c("transpose", "study", "objects")]))
       if (!identical(key, cache_key)) {
         src <- NULL; s <- NULL; cache_key <- NULL; invisible(gc())
-        src <- read_source(path, opts)
+        src <- read_source(path, fopts)
         s <- align_gene_ids(src$annot)
         cache_key <- key
         message("  read ", nrow(src$mat), " genes x ", ncol(src$mat), " samples")
       }
 
-      samples <- colnames(src$mat)
-      if (!is.null(opts$keep)) {
-        samples <- samples[opts$keep(samples, src)]
-        message("  kept ", length(samples), " of ", ncol(src$mat), " samples")
+      samples <- file_samples(src, fopts)
+      if (anyDuplicated(samples)) stop("duplicated sample names")
+      # Samples of the other files of the source, except those already read from an earlier file
+      other_paths <- expression_paths(source_info)[-1]
+      for (k in seq_along(other_paths) + 1) {
+        resolved <- resolve_path(other_paths[k - 1])
+        if (is.na(resolved)) stop("file not found: ", other_paths[k - 1])
+        fopts_k <- c(opts$file_opts[[k]], opts)
+        message("  file ", k, ": ", basename(resolved))
+        src_k <- read_source(resolved, fopts_k)
+        samples_k <- file_samples(src_k, fopts_k)
+        rm(src_k); invisible(gc())
+        if (anyDuplicated(samples_k)) stop("duplicated sample names in file ", k)
+        message("  ", length(samples_k), " samples in file ", k, ", ", sum(samples_k %in% samples), " already in an earlier file")
+        samples <- c(samples, samples_k[!samples_k %in% samples])
       }
       if (length(samples) == 0) stop("no samples selected")
-      if (anyDuplicated(samples)) stop("duplicated sample names")
 
       gene_map <- data.frame(raw = s$raw, std = s$std, status = s$status, stringsAsFactors = FALSE)
       save(gene_map, source_info, samples, file = out_file)
@@ -174,9 +201,11 @@ for (i in seq_len(nrow(sources))) {
     unresolved_rows[[ds]] <- tabs$unresolved
     diag_rows[[ds]] <- data.frame(dataset = ds, n_samples = n_samples, tabs$stats,
                                   n_after = length(after), n_collapsed = length(before) - length(after),
+                                  n_after_first_file = length(after),
                                   stringsAsFactors = FALSE)
     before_sets[[ds]] <- unique(before[!is.na(before)])
     after_sets[[ds]] <- after
+    first_file_sets[[ds]] <- after
     TRUE
   }, error = function(err) {
     message("  FAILED: ", conditionMessage(err))
@@ -185,6 +214,33 @@ for (i in seq_len(nrow(sources))) {
   if (!ok) failed <- c(failed, ds)
 }
 rm(src); invisible(gc())
+
+# ---- Sources with more than one expression file ----
+# qn_from_genemaps.R keeps only the standardized genes in every file, taking each later file's gene names from the
+# gene map of the data source that has that file as its Expression Path. So for these sources n_after and the
+# after-standardization gene set are the intersection over the files (n_after_first_file is the first file's genes).
+source_names <- sources[["Data Source Name"]]
+for (ds in names(after_sets)) {
+  paths <- expression_paths(sources[match(ds, source_names), ])
+  genes <- after_sets[[ds]]
+  for (p in paths[-1]) {
+    k <- which(trimws(sources[["Expression Path"]]) == p)
+    other <- intersect(source_names[k], names(first_file_sets))
+    if (!length(other)) {
+      message("WARNING: ", ds, ": no gene map for ", basename(p), "; genes are those of its first file only")
+      genes <- NULL
+      break
+    }
+    genes <- intersect(genes, first_file_sets[[other[1]]])
+  }
+  if (!is.null(genes) && length(paths) > 1) {
+    genes <- genes[!is.na(genes) & genes != ""]
+    message(ds, ": ", length(genes), " standardized genes in all ", length(paths), " files (first file: ",
+            length(first_file_sets[[ds]]), ")")
+    after_sets[[ds]] <- genes
+    diag_rows[[ds]]$n_after <- length(genes)
+  }
+}
 
 # ---- Reports ----
 write_gene_name_reports(out_dir, diag_rows, unresolved_rows, collapse_rows, before_sets, after_sets)

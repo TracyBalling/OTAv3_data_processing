@@ -28,7 +28,7 @@ ref_genes_file <- file.path("OTAv3_aligned", "gene_dataset_membership.tsv")
 # Sources with fewer genes than this (the ~2.5K-gene PALOMA2/3 and A4061032/79 panels) are
 # normalized to panel_ref_sources, which must come earlier in the spreadsheet
 panel_max_genes <- 3000
-panel_ref_sources <- c("TCGATarget") #, "Tempus PanCan 2026")
+panel_ref_sources <- c("TCGA") #, "Tempus PanCan 2026")
 n_hist_sample <- 2e6
 dmc_master_file <- "/LJ/CompBio2/share/data/omics/Cancer_Cell_Compendium_v3/Master_table/Master_cellline.v20261106.csv"
 hcmi_meta_file <- "/LJ/CompBio2/share/data/omics/HCMI/OTA_HCMI_sample_metadata.tsv"

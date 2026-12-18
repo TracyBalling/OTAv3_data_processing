@@ -39,7 +39,7 @@ hist_dir <- file.path(out_dir, "histograms")
 # In "ref" mode, sources with fewer genes than this (the ~2.5K-gene PALOMA2/3 and A4061032/79 panels)
 # are normalized to panel_ref_sources, which must come earlier in the spreadsheet
 panel_max_genes <- 3000
-panel_ref_sources <- c("TCGATarget") #, "Tempus PanCan 2026")
+panel_ref_sources <- c("TCGA") #, "Tempus PanCan 2026")
 n_hist_sample <- 2e6
 
 create_output_dirs(out_dir)

@@ -31,7 +31,7 @@ b7h4_rna_map_file <- "/LJ/CompBio2/share/data/omics/OTAv3/0.rawdata/SGN-B7H4/SGN
 tcga_target_gtex_pheno_file <- "/LJ/CompBio2/share/data/omics/TCGA_Target_GTEX/TcgaTargetGTEX_phenotype.txt"
 
 # Reference datasets (file names, see safe_name); genes in any of them are the "ref" QN genes
-ref_datasets <- c("Tempus_PanCan_2026", "TCGATarget", "DMC26Q3_organoid", "DMC26Q3_cell_line")
+ref_datasets <- c("Tempus_PanCan_2026", "TCGA", "DMC26Q3_cell_line")
 n_cores <- 8
 
 # "SYMBOL(ENSG...)" gene IDs (CrownBio)
@@ -174,6 +174,8 @@ prc_keep <- function(species, tissue = NULL) function(samples, src) {
   ss <- src$env$sample_summary[samples, , drop = FALSE]
   ss$Species.Strains.Hosts %in% species & (if (is.null(tissue)) TRUE else ss$Tissue %in% tissue)
 }
+# TCGA and TARGET share the TcgaTargetGtex-derived files; their sample IDs start with the study name
+study_keep <- function(study) function(samples, src) startsWith(samples, paste0(study, "-"))
 
 # HCMI Specimen.Type -> OTAv3 HCMI data source: 
 # 3D -> organoid; 
@@ -203,7 +205,10 @@ source_opts <- list(
   "GTEX"              = list(study = "GTEX"),
   # Expression Path is the BayesPrism tumor file, then TcgaTargetGtex (as for GTEX) for the TCGA
   # normal samples it lacks (Solid Tissue Normal only).
-  "TCGATarget"        = list(file_opts = list(NULL, list(study = c("TCGA", "TARGET"), sample_type = "Solid Tissue Normal"))),
+  "TCGA"   = list(keep = study_keep("TCGA"),
+                  file_opts = list(NULL, list(study = "TCGA", sample_type = "Solid Tissue Normal"))),
+  "TARGET" = list(keep = study_keep("TARGET"),
+                  file_opts = list(NULL, list(study = "TARGET", sample_type = "Solid Tissue Normal"))),
   "PRC26Q1_CDX"       = list(objects = prc_objects, keep = prc_keep("CDX")),
   "PRC26Q1_PDX"       = list(objects = prc_objects, keep = prc_keep("PDX")),
   "PRC26Q1_celline"   = list(objects = prc_objects, keep = prc_keep("Human", "Cell_line")),

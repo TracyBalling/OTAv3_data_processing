@@ -5,19 +5,29 @@
 #
 # Cellix wants combined_qn (genes x samples) and an annotation csv (index sample_id) with a "cohort" column,
 # so this writes <out_prefix>.Rdata (combined_qn) and <out_prefix>.annotation.csv, restricted to the genes
-# shared by the reference and target, plus <out_prefix>.input_info.tsv (sample and gene counts).
+# shared by all the samples, plus <out_prefix>.input_info.tsv (sample and gene counts).
 #
-# Usage (key=value arguments; files are relative to data_dir, comma separated):
-#   mode=pair      reference = ref_files (whole files, every sample labeled ref_label), or an existing
-#                  combined_qn (ref_rdata) with its annotation (ref_annotation);
-#                  target = all samples of target_files
-#   mode=ref_plus  reference = ref_files (Tempus) + the Cellix-corrected samples (corrected_csv, samples x genes)
-#                  of corrected_files, both labeled ref_label.  The result is the reference for all other cohorts.
-# The cohort of every sample is its data source (Data Source Name); the original Cohort is kept as original_cohort.
+# Usage: Rscript prep_cellixv11_input.R mode=<mode> data_dir=<dir> meta_file=<file> <other arguments>
+# Every argument is written name=value (no spaces around "="). The modes and their arguments:
+#   mode=combine   Combines the samples of the Rdata files in files (comma separated; relative to data_dir or absolute
+#                  paths) into one combined_qn. The files are *_aligned.Rdata files or Cellix-corrected *_corrected.Rdata
+#                  files (expr_qn, samples x genes, from post_cellixv11_process.R). Also out_prefix (the path and name
+#                  start of the output files) and optionally ref_label.
+#                  The cohort of a sample is, in order: the label of its file (written <file>=<label> in files), else
+#                  ref_label if it is given, else its data source (Data Source Name); the original Cohort is kept as
+#                  original_cohort. A sample whose ID is in an earlier file is dropped (the first file wins), and
+#                  only the genes with a value in every sample of all the files are kept.
 #   mode=data_sources  prints "<Data_Source><tab><file>" for each of files (relative to data_dir), the Data_Source
 #                  of the samples in each aligned file
-# Other keys: data_dir, meta_file, out_prefix, ref_label, mnn_subset_cohort, mnn_subset_tumor_normal,
-#   mnn_subset_out (writes the target samples of that cohort and Tumor_Normal for --mnn_subset)
+# Arguments for all modes: data_dir (directory of the aligned files), meta_file (OTAv3_meta.tsv).
+#
+# Example (the reference is Tempus and the corrected DMC26Q3 cell line, both labeled Tempus; the target is the Champions
+# PDX data, which keeps its data source as its cohort; writes /work/inputs/green/Champions_PDX_Altius_v20250428.Rdata,
+# .annotation.csv and .input_info.tsv):
+#   Rscript prep_cellixv11_input.R mode=combine \
+#     data_dir=/data/OTAv3_qn_ref meta_file=/data/OTAv3_metadata/summary_files/OTAv3_meta.tsv \
+#     out_prefix=/work/inputs/green/Champions_PDX_Altius_v20250428 \
+#     files=green/Tempus_PanCan_2026_aligned.Rdata=Tempus,/work/output/green/DMC26Q3_cell_line_corrected.Rdata=Tempus,green/Champions_PDX_Altius_v20250428_aligned.Rdata
 
 args <- commandArgs(trailingOnly = TRUE)
 opt <- setNames(as.list(sub("^[^=]*=", "", args)), sub("=.*$", "", args))
@@ -27,17 +37,20 @@ split_files <- function(x) strsplit(x, ",", fixed = TRUE)[[1]]
 meta_file <- arg("meta_file")
 data_dir <- arg("data_dir")
 out_prefix <- arg("out_prefix")
-ref_label <- arg("ref_label", "Tempus")
-mode <- arg("mode", "pair")
+ref_label <- arg("ref_label")  # NULL: the samples keep their data sources as cohorts
+mode <- arg("mode", "combine")
 
 # OTAv3_meta.tsv: one row per sample of all the data sources, so sample IDs must be unique
 all_meta <- read.delim(meta_file, check.names = FALSE, stringsAsFactors = FALSE, quote = "")
 if (anyDuplicated(all_meta$Sample_ID)) stop("duplicated Sample_ID in ", meta_file)
 
-# genes x samples matrix and annotation for one aligned Rdata file
+# Files are relative to data_dir unless they are absolute paths
+data_path <- function(f) if (startsWith(f, "/")) f else file.path(data_dir, f)
+
+# genes x samples matrix and annotation for one aligned (or Cellix-corrected) Rdata file
 load_source <- function(f) {
   e <- new.env()
-  load(f, e)
+  load(data_path(f), e)
   mat <- t(e$expr_qn)
   meta <- all_meta[match(colnames(mat), all_meta$Sample_ID), ]
   if (anyNA(meta$Sample_ID)) stop(sum(is.na(meta$Sample_ID)), " samples of ", f, " are not in ", meta_file)
@@ -61,56 +74,37 @@ if (mode == "data_sources") {
   quit(save = "no")
 }
 
-load_sources <- function(files) {
-  s <- lapply(files, load_source)
-  genes <- Reduce(intersect, lapply(s, function(x) rownames(x$mat)))
-  list(mat = do.call(cbind, lapply(s, function(x) x$mat[genes, , drop = FALSE])),
-       annot = do.call(rbind, lapply(s, `[[`, "annot")))
-}
+# files: "<path>" or "<path>=<label>" items; the cohort of a file's samples is its label, else ref_label, else
+# their data source
+items <- split_files(arg("files", ""))
+file_path <- sub("=[^=]*$", "", items)
+file_label <- ifelse(grepl("=", items, fixed = TRUE), sub("^.*=", "", items), NA_character_)
+if (!length(items)) stop("no files")
 
-if (mode == "ref_plus") {
-  ref <- load_sources(file.path(data_dir, split_files(arg("ref_files"))))
-  ref$annot$cohort <- ref_label
-  cor <- t(as.matrix(read.csv(arg("corrected_csv"), row.names = 1, check.names = FALSE)))
-  genes <- intersect(rownames(ref$mat), rownames(cor))
-  cor <- cor[genes, , drop = FALSE]
-  cs <- load_sources(file.path(data_dir, split_files(arg("corrected_files"))))
-  cs$annot <- cs$annot[match(colnames(cor), cs$annot$sample_id), ]
-  cs$annot$cohort <- ref_label
-  combined_qn <- cbind(ref$mat[genes, ], cor)
-  annot <- rbind(ref$annot, cs$annot)
-  n_ref <- ncol(ref$mat); n_target <- ncol(cor); n_dropped <- 0
-} else {
-  if (!is.null(arg("ref_rdata"))) {
-    e <- new.env()
-    load(arg("ref_rdata"), e)
-    ra <- read.csv(arg("ref_annotation"), row.names = 1, stringsAsFactors = FALSE, check.names = FALSE)
-    ref <- list(mat = as.matrix(e$combined_qn), annot = cbind(sample_id = rownames(ra), ra, stringsAsFactors = FALSE))
-  } else {
-    ref <- load_sources(file.path(data_dir, split_files(arg("ref_files"))))
-    ref$annot$cohort <- ref_label
-  }
-  tgt <- load_sources(file.path(data_dir, split_files(arg("target_files"))))
-  # samples already in the reference are the same sample: keep the reference copy
-  dup_ref <- tgt$annot$sample_id %in% ref$annot$sample_id
-  tgt$mat <- tgt$mat[, !dup_ref, drop = FALSE]
-  tgt$annot <- tgt$annot[!dup_ref, ]
-  # IDs repeated between target sources are made unique with the data source
-  dup_tgt <- duplicated(tgt$annot$sample_id) | duplicated(tgt$annot$sample_id, fromLast = TRUE)
-  tgt$annot$sample_id[dup_tgt] <- paste(tgt$annot$sample_id[dup_tgt], tgt$annot$Data_Source[dup_tgt], sep = "|")
-  colnames(tgt$mat) <- tgt$annot$sample_id
-  tgt$annot$cohort <- tgt$annot$Data_Source
-  genes <- intersect(rownames(ref$mat), rownames(tgt$mat))
-  combined_qn <- cbind(ref$mat[genes, , drop = FALSE], tgt$mat[genes, , drop = FALSE])
-  cols <- intersect(names(ref$annot), names(tgt$annot))
-  annot <- rbind(ref$annot[, cols], tgt$annot[, cols])
-  n_ref <- ncol(ref$mat); n_target <- ncol(tgt$mat); n_dropped <- sum(dup_ref)
-  if (!is.null(arg("mnn_subset_cohort"))) {
-    sub <- tgt$annot$sample_id[tgt$annot$original_cohort == arg("mnn_subset_cohort") &
-                                 tgt$annot$Tumor_Normal == arg("mnn_subset_tumor_normal", "Tumor")]
-    writeLines(sub, arg("mnn_subset_out"))
-  }
+s <- lapply(seq_along(file_path), function(k) {
+  x <- load_source(file_path[k])
+  x$annot$cohort <- if (!is.na(file_label[k])) file_label[k] else if (!is.null(ref_label)) ref_label else x$annot$Data_Source
+  x
+})
+# A sample already in an earlier file is the same sample: the first file wins
+seen <- character(0)
+n_dropped <- 0
+for (k in seq_along(s)) {
+  dup <- s[[k]]$annot$sample_id %in% seen
+  n_dropped <- n_dropped + sum(dup)
+  s[[k]]$mat <- s[[k]]$mat[, !dup, drop = FALSE]
+  s[[k]]$annot <- s[[k]]$annot[!dup, ]
+  seen <- c(seen, s[[k]]$annot$sample_id)
 }
+genes <- Reduce(intersect, lapply(s, function(x) rownames(x$mat)))
+n_shared <- length(genes)
+# some sources have blank cells (Champions PDX: ~2200 genes blank in a block of samples); Cellix rejects NaNs,
+# so keep only the genes with a value in every sample
+for (x in s) genes <- genes[complete.cases(x$mat[genes, , drop = FALSE])]
+cat("dropped", n_shared - length(genes), "of", n_shared, "shared genes with missing values;",
+    n_dropped, "samples dropped (already in an earlier file)\n")
+combined_qn <- do.call(cbind, lapply(s, function(x) x$mat[genes, , drop = FALSE]))
+annot <- do.call(rbind, lapply(s, `[[`, "annot"))
 
 stopifnot(identical(colnames(combined_qn), annot$sample_id))
 rownames(annot) <- annot$sample_id
@@ -118,7 +112,6 @@ rownames(annot) <- annot$sample_id
 combined_qn <- as.data.frame(combined_qn)
 save(combined_qn, file = paste0(out_prefix, ".Rdata"))
 write.csv(annot[, names(annot) != "sample_id"], paste0(out_prefix, ".annotation.csv"), quote = TRUE)
-write.table(data.frame(n_ref_samples = n_ref, n_target_samples = n_target,
-                       n_target_dup_in_ref_dropped = n_dropped, n_genes = nrow(combined_qn)),
+write.table(data.frame(n_samples = ncol(combined_qn), n_dup_dropped = n_dropped, n_genes = nrow(combined_qn)),
             paste0(out_prefix, ".input_info.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
-cat("wrote", out_prefix, ":", n_ref, "ref +", n_target, "target samples,", nrow(combined_qn), "genes\n")
+cat("wrote", out_prefix, ":", ncol(combined_qn), "samples,", nrow(combined_qn), "genes\n")

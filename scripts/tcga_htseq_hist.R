@@ -28,7 +28,7 @@ tcga_dir <- "/LJ/CompBio2/share/data/omics/TCGA/HTSeq_Counts"
 tcga_file <- file.path(tcga_dir, "TCGA_htseq_counts_and_meta.Rdata")
 gencode_file <- file.path(tcga_dir, "gencode.gene.info.v22.tsv")
 # Spreadsheet rows whose gene maps are used: TCGA gene names, and the target genes
-tcga_source <- "TCGATarget"
+tcga_source <- "TCGA"
 target_source <- "PALOMA2"
 hist_dir <- "TCGA_htseq_histograms"
 n_hist_sample <- 2e8
