@@ -1,3 +1,11 @@
+12/17/2026
+- Reran all processing with TCGA and TARGET split into two data sources.  Had to add a function to otav3_common.R to select samples based on TCGA or TARGET in sample_ids.  Removed the genemap.rdata file for TCGATarget and ran the following commands: 
+1. Rscript scripts/align_genenames_v2.R > align_genenames_12172026.log 2>&1
+2. Rscript scripts/examine_gene_union.R
+3. Rscript scripts/qn_from_genemaps.R ref > qn_from_genemaps_12172026.log 2>&1
+4. Rscript scripts/align_metadata.R > align_metadata_12172026.log 2>&1
+5. Rscript scripts/correct_duplicated_sample_ids.R OTAv3_qn_ref > correct_dup_sampids_12172026.log 2>&1
+
 12/7/2026
 Checking and cleaning up metadata for XenoSTART (/LJ/CompBio2/share/data/omics/XenoSTART/v20210305/metadata/XenoSTART XPDX Annotation Table.v20220525.xlsx)
 Most of the excel sheets have a SUBTYPE_KEY table alongside the metadata table with long form names of codes used as the clinical_subtype annotations in the table.  Some sheets are missing this key, so I asked Claude to check if the codes used on those sheets were found in the SUBTYPE_KEY tables in other sheets.  Below are the results: 

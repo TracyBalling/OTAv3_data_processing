@@ -1,0 +1,13 @@
+# Minimal image for combine_rdata_to_h5ad.py: python with numpy, pandas and anndata, and R with rpy2 to
+# read the .Rdata files (base R only; no R packages are needed). Scripts and data are mounted at run time.
+# Build:  docker build -t combine_h5ad -f scripts/Dockerfile.combine_rdata_to_h5ad scripts
+# Run:    IMAGE=combine_h5ad scripts/run_combine_rdata_to_h5ad.sh
+FROM debian:bookworm-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        r-base-core python3 python3-pip python3-numpy python3-pandas python3-scipy python3-h5py python3-rpy2 \
+    && pip3 install --no-cache-dir --break-system-packages anndata \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+CMD ["python3"]

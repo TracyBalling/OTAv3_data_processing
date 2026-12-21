@@ -23,6 +23,8 @@ import rpy2.robjects as robjects
 parser = argparse.ArgumentParser(description='Combine the expression .Rdata files of OTAv3_qn_ref into one .h5ad file')
 parser.add_argument('--expr_dir', type=str, default='OTAv3_qn_ref',
                     help="Directory with green and red subdirectories of <data source>_aligned.Rdata files (default OTAv3_qn_ref)")
+parser.add_argument('--expr_suffix', type=str, default='aligned',
+                    help="Suffix of <data source>_<suffix>.Rdata files (default aligned)")
 parser.add_argument('--metadata_file', type=str, default='OTAv3_metadata/summary_files/OTAv3_meta.tsv',
                     help="A .tsv file with the metadata for the samples, with the sample IDs in the first column")
 parser.add_argument('--outfile', type=str, default='',
@@ -40,7 +42,7 @@ outfile = args.outfile or os.path.basename(expr_dir) + '.h5ad'
 print("output will be written to " + outfile)
 
 subdirs = ['green', 'red'] if args.privacy == 'both' else [args.privacy]
-rdata_files = sorted(f for d in subdirs for f in glob.glob(os.path.join(expr_dir, d, '*_aligned.Rdata')))
+rdata_files = sorted(f for d in subdirs for f in glob.glob(os.path.join(expr_dir, d, '*_' + args.expr_suffix + '.Rdata')))
 if not rdata_files:
     sys.exit("No *_aligned.Rdata files in " + ", ".join(os.path.join(expr_dir, d) for d in subdirs))
 
