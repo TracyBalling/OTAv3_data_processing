@@ -6,6 +6,8 @@
 # The data sources can have different genes ("ref" mode keeps only the genes of each source that are in a
 # reference dataset, so the panels have ~2.5K), so by default X has the union of the genes, with NaN for
 # genes a source does not have. Use --genes intersection to keep only the genes in every source.
+# Genes that are NaN in every sample of a source are dropped from that source. --nan_to_zero replaces the
+# remaining NaN values with zero. --source_column names the obs column with the data source (default Data_Source).
 # --privacy green|red|both chooses which of the green and red subdirectories are read (default both).
 # Run from OTAv3_data after align_metadata.R (and correct_duplicated_sample_ids.R, if sample IDs are shared
 # between sources): python scripts/combine_rdata_to_h5ad.py
@@ -35,6 +37,10 @@ parser.add_argument('--privacy', type=str, default='both', choices=['green', 're
                     help="Subdirectories of expr_dir to read: green, red or both (default both)")
 parser.add_argument('--genes', type=str, default='union', choices=['union', 'intersection'],
                     help="Genes to keep: all genes in any data source (NaN where a source lacks the gene) or only genes in every source (default union)")
+parser.add_argument('--nan_to_zero', action='store_true',
+                    help="Replace the missing values (NaN) that remain after dropping genes that are NaN in every sample of a source with zero. Default False")
+parser.add_argument('--source_column', type=str, default='Data_Source',
+                    help="Name of the obs column with the data source in the .h5ad file (default Data_Source; mober uses data_source)")
 args = parser.parse_args()
 
 expr_dir = args.expr_dir.rstrip('/')
@@ -64,7 +70,12 @@ def read_expr(path):
     genes = list(r_colnames(m))
     # R matrices are column-major: this is the genes x samples transpose of a C-order array
     x = np.array(m, dtype=np.float32)
-    return ids, genes, x
+    # Genes that are NaN in every sample of this file are not kept
+    keep = ~np.isnan(x).all(axis=0)
+    if not keep.all():
+        print("  dropping %d genes that are NaN in all samples" % (~keep).sum())
+    genes = [g for g, k in zip(genes, keep) if k]
+    return ids, genes, x[:, keep]
 
 
 # ---- Read each data source ----
@@ -117,9 +128,22 @@ for name, ids, genes, x in data:
     obs_ids += [ids[k] for k in rows]
     row += len(rows)
 data = None
+missing = np.isnan(X)
+n_missing = int(missing.sum())
+print("%d values in total, %d missing (%.2f%%)" % (X.size, n_missing, 100.0 * n_missing / X.size))
+n_missing_samples = int(missing.any(axis=1).sum())
+print("%d of %d samples (%.2f%%) have a missing value" % (n_missing_samples, X.shape[0], 100.0 * n_missing_samples / X.shape[0]))
+n_missing_genes = int(missing.any(axis=0).sum())
+print("%d of %d genes (%.2f%%) have a missing value" % (n_missing_genes, X.shape[1], 100.0 * n_missing_genes / X.shape[1]))
+n_zero = n_missing if args.nan_to_zero else 0
+if args.nan_to_zero:
+    X[missing] = 0
+print("Missing values replaced by zero: %d (%.2f%% of the missing values)"
+      % (n_zero, 100.0 * n_zero / n_missing if n_missing else 0.0))
 
 obs = annot.loc[obs_ids].copy()
 obs.index.name = "SampleID"
+obs = obs.rename(columns={'Data_Source': args.source_column})
 # Text columns with few distinct values (Data_Source, Tissue_Origin, ...) as categories
 for c in obs.columns:
     if obs[c].nunique() < 0.5 * len(obs):

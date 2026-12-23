@@ -6,6 +6,15 @@
 4. Rscript scripts/align_metadata.R > align_metadata_12172026.log 2>&1
 5. Rscript scripts/correct_duplicated_sample_ids.R OTAv3_qn_ref > correct_dup_sampids_12172026.log 2>&1
 
+
+To combine *.Rdata files into an .h5ad file, use the following command and docker image.  The docker image is names combine_h5ad_ballit03 and has the minimal installations to run scripts/combine_rdata_to_h5ad.py. 
+
+ docker run --rm --entrypoint "" --user $(id -u):$(id -g) -e HOME=/tmp -v $BASEDIR:/data -w /data combine_h5ad_ballit03 python3 scripts/combine_rdata_to_h5ad.py --genes union --outfile OTAv3_qn_ref_union_green.h5ad --privacy green
+
+Note that this is how to build the docker image: 
+docker build -t combine_h5ad_ballit03 -f scripts/Dockerfile.combine_rdata_to_h5ad scripts
+
+
 12/7/2026
 Checking and cleaning up metadata for XenoSTART (/LJ/CompBio2/share/data/omics/XenoSTART/v20210305/metadata/XenoSTART XPDX Annotation Table.v20220525.xlsx)
 Most of the excel sheets have a SUBTYPE_KEY table alongside the metadata table with long form names of codes used as the clinical_subtype annotations in the table.  Some sheets are missing this key, so I asked Claude to check if the codes used on those sheets were found in the SUBTYPE_KEY tables in other sheets.  Below are the results: 

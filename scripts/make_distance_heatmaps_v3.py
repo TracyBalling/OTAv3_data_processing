@@ -186,6 +186,53 @@ else:
 
 # # Heatmap plots
 
+# Legend colors. Sample_Type and Tumor_Normal colors are fixed over all the samples, so a value has the same color in every
+# plot. Each data source has one Sample_Type label: its majority Sample_Type if more than 90% of its samples have it, or
+# else its Sample_Types joined by "|". The standard Sample_Types get Set3 colors and the joined labels get tab20 colors.
+# Data source and tissue origin colors spread over the full range of a colormap for the names shown in each plot.
+def qualitative(names, colors):
+    names = sorted(set(str(n) for n in names))
+    return {n: mpl.colors.to_hex(c) for n, c in zip(names, colors)}
+
+def spectrum(names, cmap):
+    names = sorted(set(str(n) for n in names))
+    colors = plt.colormaps[cmap].resampled(len(names)).colors
+    return {n: mpl.colors.to_hex(c) for n, c in zip(names, colors)}
+
+def cohort_sample_type(obs):
+    labels = {}
+    for src, grp in obs.groupby('data_source', observed=True):
+        types = grp['Sample_Type'].astype(str)
+        frac = types.value_counts(normalize=True)
+        labels[str(src)] = frac.index[0] if frac.iloc[0] > 0.9 else "|".join(sorted(types.unique()))
+    return labels
+
+cohort_types = cohort_sample_type(adata.obs)
+standard_types = sorted(adata.obs['Sample_Type'].astype(str).unique())
+combined_types = sorted(set(cohort_types.values()) - set(standard_types))
+type_palette = qualitative(standard_types, plt.colormaps['Set3'].colors)
+type_palette.update(qualitative(combined_types, plt.colormaps['tab20'].colors))
+tumor_normal_palette = qualitative(adata.obs['Tumor_Normal'].astype(str).unique(), plt.colormaps['Dark2'].colors)
+
+# Legends at the top right of the figure, stacked in a column. A legend that would extend below the figure starts a new
+# column to the right of the others instead, so the legends take the most compact space. legends is a list of
+# (colors dict, title)
+def place_legends(fig, legends, top=0.9, gap=0.02):
+    renderer = fig.canvas.get_renderer()
+    to_fig = fig.transFigure.inverted()
+    x, y, right = 1.0, top, 0.0
+    for colors, title in legends:
+        handles = [Patch(facecolor=c) for c in colors.values()]
+        leg = fig.legend(handles, list(colors.keys()), loc='upper left', bbox_to_anchor=(x, y), title=title)
+        bb = leg.get_window_extent(renderer).transformed(to_fig)
+        if bb.y0 < 0 and y < top:
+            leg.remove()
+            x, y = right + gap, top
+            leg = fig.legend(handles, list(colors.keys()), loc='upper left', bbox_to_anchor=(x, y), title=title)
+            bb = leg.get_window_extent(renderer).transformed(to_fig)
+        right = max(right, bb.x1)
+        y = bb.y0 - gap
+
 # One row per value of key (a column of adata.obs) with the data source and the other columns of obs (constant within a
 # key) and the Sample_Type(s) of its samples (joined by "|" when a data source has several), indexed by key
 def make_feature_df(adata, key, other_cols):
@@ -195,7 +242,38 @@ def make_feature_df(adata, key, other_cols):
     feature_df['Sample_Type'] = sample_types.reindex(feature_df.index)
     return feature_df
 
-def make_heatmap_cohort(distdf, adata): 
+# Number of samples per group as a barplot annotation row above the heatmap columns, in the clustered column order
+# (counts is indexed like the columns of the heatmap before clustering)
+def add_sample_count_row(g, counts):
+    vals = counts.iloc[g.dendrogram_col.reordered_ind].values
+    cc = g.ax_col_colors.get_position()
+    cd = g.ax_col_dendrogram.get_position()
+    bar_h = 0.4 * (cd.y1 - cc.y1)
+    # the dendrogram gives up its bottom part to the barplot, which sits directly above the annotation colors
+    g.ax_col_dendrogram.set_position([cd.x0, cc.y1 + bar_h, cd.width, cd.y1 - cc.y1 - bar_h])
+    bar_ax = g.fig.add_axes([cc.x0, cc.y1, cc.width, bar_h])
+    bar_ax.bar(np.arange(len(vals)) + 0.5, vals, width=0.8, color='gray')
+    bar_ax.set_xlim(0, len(vals))
+    bar_ax.set_xticks([])
+    bar_ax.set_ylabel('Samples', fontsize=8)
+    bar_ax.tick_params(labelsize=7)
+    sns.despine(ax=bar_ax, bottom=True)
+
+# Stacked barplot of the number of samples per cohort (cohort_col), colored by hue_col, using only the samples of the
+# heatmap's groups; cohorts are sorted by size and the stacks follow the order of colors
+def make_composition_barplot(samples, cohort_col, hue_col, colors, title, outfile):
+    colors = {str(k): v for k, v in colors.items()}
+    counts = samples[[cohort_col, hue_col]].astype(str).groupby([cohort_col, hue_col]).size().unstack(fill_value=0)
+    counts = counts.loc[counts.sum(axis=1).sort_values(ascending=False).index, [h for h in colors if h in counts.columns]]
+    fig, ax = plt.subplots(figsize=(max(6, 0.4 * len(counts) + 3), 5))
+    counts.plot.bar(stacked=True, ax=ax, color=[colors[h] for h in counts.columns], width=0.8, linewidth=0.3, edgecolor='white')
+    ax.set_xlabel('Data Source')
+    ax.set_ylabel('Number of samples')
+    ax.legend(title=title, bbox_to_anchor=(1.02, 1), loc='upper left')
+    fig.savefig(outfile, dpi=300, bbox_inches='tight')
+    plt.close(fig)
+
+def make_heatmap_cohort(distdf, adata, barplot_fn):
     distdf = distdf.astype(float)
     feature_df = adata.obs[['data_source', 'Sample_Type']].rename(columns={'Sample_Type': 'type'}).drop_duplicates().groupby('data_source', observed=False).agg(
         Sampletype = ('type', lambda x: "|".join(sorted(x.unique())))).reset_index().rename(columns={'Sampletype':'type'})
@@ -204,8 +282,9 @@ def make_heatmap_cohort(distdf, adata):
     
     # 2. Define metadata for annotations (e.g., sample groups, feature types)
     type_labels = feature_df['type']
+    feature_df['type'] = feature_df.index.map(cohort_types)
     type_grps = feature_df['type'].unique()
-    type_colors = dict(zip(type_grps, [mpl.colors.to_hex(c) for c in plt.colormaps['Set3'].colors[:len(type_grps)]]))
+    type_colors = {t: type_palette[t] for t in sorted(type_grps)}
 
     col_colors_df = feature_df.copy()
     col_colors_df['type'] = col_colors_df['type'].map(type_colors)
@@ -214,10 +293,16 @@ def make_heatmap_cohort(distdf, adata):
     plt.figure(figsize=(8,8))
     sns.set(font_scale=1)
     g = sns.clustermap(distdf, cmap=colormap, row_cluster = True, col_cluster=True, col_colors = col_colors_df )
+    add_sample_count_row(g, adata.obs['data_source'].value_counts().reindex(distdf.columns))
 
     # Column annotation legend
-    handles_types = [Patch(facecolor=type_colors[name]) for name in type_colors]
-    g.fig.legend(handles_types, type_colors.keys(), loc='upper left', bbox_to_anchor=(1, 0.9), title='Sample Type')
+    place_legends(g.fig, [(type_colors, 'Sample Type')])
+
+    # Samples per data source stacked by sample type (one sample type per sample, so these colors differ from the legend above)
+    samples = adata.obs[adata.obs['data_source'].isin(distdf.columns)]
+    st_grps = sorted(samples['Sample_Type'].astype(str).unique())
+    st_colors = {s: type_palette[s] for s in st_grps}
+    make_composition_barplot(samples, 'data_source', 'Sample_Type', st_colors, 'Sample Type', barplot_fn)
     return(g)
 
 def make_dist_matched_lineage(distdf, adata):
@@ -245,10 +330,10 @@ cl_distdf = read_cohort_lineage_distances("median_distances_cohort_lineage.csv")
 newdistdf = make_dist_matched_lineage(cl_distdf, adata)
 distdf = pd.read_csv(os.path.join(outdir, "median_distances_cohort.csv"), index_col=0)
 
-g = make_heatmap_cohort(newdistdf, adata)
+g = make_heatmap_cohort(newdistdf, adata, os.path.join(outdir, 'heatmap_avedist_cohort_bylineage_barplot.png'))
 g.savefig(os.path.join(outdir, 'heatmap_avedist_cohort_bylineage.png'), dpi=300, bbox_inches='tight')
 
-g = make_heatmap_cohort(distdf, adata)
+g = make_heatmap_cohort(distdf, adata, os.path.join(outdir, 'heatmap_avedist_cohort_barplot.png'))
 g.savefig(os.path.join(outdir, 'heatmap_avedist_cohort.png'), dpi=300, bbox_inches='tight')
 
 def make_heatmap_lineage(distdf, adata): 
@@ -264,9 +349,10 @@ distdf = pd.read_csv(os.path.join(outdir, "median_distances_lineage.csv"), index
 g = make_heatmap_lineage(distdf, adata)
 g.savefig(os.path.join(outdir, 'heatmap_avedist_lineage.png'), dpi=300, bbox_inches='tight')
 
-def make_heatmap_cohort_TN(distdf, adata): 
+def make_heatmap_cohort_TN(distdf, adata, barplot_fn):
     distdf = distdf.astype(float)
     feature_df = make_feature_df(adata, 'cohort_TN', ['data_source', 'Tumor_Normal'])
+    feature_df['Sample_Type'] = feature_df['data_source'].astype(str).map(cohort_types)
     adatavals = set(adata.obs['cohort_TN'].unique())
     sharedvals = list(adatavals & set(distdf.index))
     feature_df = feature_df.loc[sharedvals]
@@ -275,11 +361,11 @@ def make_heatmap_cohort_TN(distdf, adata):
     # 2. Define metadata for annotations (e.g., sample groups, feature types)
     type_labels = feature_df['Sample_Type']
     type_grps = feature_df['Sample_Type'].unique()
-    type_colors = dict(zip(type_grps, [mpl.colors.to_hex(c) for c in plt.colormaps['Set3'].colors[:len(type_grps)]]))
+    type_colors = {t: type_palette[t] for t in sorted(type_grps)}
     cohort_grps = feature_df['data_source'].unique()
-    cohort_colors = dict(zip(cohort_grps, [mpl.colors.to_hex(c) for c in plt.colormaps['viridis'].resampled(len(cohort_grps)).colors]))
+    cohort_colors = spectrum(cohort_grps, 'viridis')
     lineage_grps = feature_df['Tumor_Normal'].unique()
-    lineage_colors = dict(zip(lineage_grps, [mpl.colors.to_hex(c) for c in plt.colormaps['plasma'].resampled(len(lineage_grps)).colors]))
+    lineage_colors = {t: tumor_normal_palette[t] for t in sorted(lineage_grps)}
 
     col_colors_df = feature_df.copy()
     col_colors_df['Sample_Type'] = col_colors_df['Sample_Type'].map(type_colors)
@@ -289,23 +375,23 @@ def make_heatmap_cohort_TN(distdf, adata):
 
     colormap = sns.color_palette("Blues")
     g = sns.clustermap(distdf, cmap=colormap, row_cluster = True, col_cluster=True, col_colors = col_colors_df )
+    add_sample_count_row(g, adata.obs['cohort_TN'].value_counts().reindex(distdf.columns))
     # Column annotation legend
-    handles_types = [Patch(facecolor=type_colors[name]) for name in type_colors]
-    g.fig.legend(handles_types, type_colors.keys(), loc='upper left', bbox_to_anchor=(1, 0.9), title='Sample Type')
-    handles_cohorts = [Patch(facecolor=cohort_colors[name]) for name in cohort_colors]
-    g.fig.legend(handles_cohorts, cohort_colors.keys(), loc='upper left', bbox_to_anchor=(1, 0.7), title='Data Source')
-    handles_lineages = [Patch(facecolor=lineage_colors[name]) for name in lineage_colors]
-    g.fig.legend(handles_lineages, lineage_colors.keys(), loc='upper left', bbox_to_anchor=(1.2, 0.9), title='Tumor/Normal')
+    place_legends(g.fig, [(type_colors, 'Sample Type'), (cohort_colors, 'Data Source'), (lineage_colors, 'Tumor/Normal')])
 
+    # Samples per data source stacked by Tumor/Normal
+    samples = adata.obs[adata.obs['cohort_TN'].isin(distdf.index)]
+    make_composition_barplot(samples, 'data_source', 'Tumor_Normal', lineage_colors, 'Tumor/Normal', barplot_fn)
     return(g)
 
 distdf = pd.read_csv(os.path.join(outdir, "median_distances_cohort_TN.csv"), index_col=0)
-g = make_heatmap_cohort_TN(distdf, adata)
+g = make_heatmap_cohort_TN(distdf, adata, os.path.join(outdir, 'heatmap_avedist_cohort_TN_barplot.png'))
 g.savefig(os.path.join(outdir, 'heatmap_avedist_cohort_TN.png'), dpi=300, bbox_inches='tight')
 
-def make_heatmap_cohort_lineage(distdf, adata): 
+def make_heatmap_cohort_lineage(distdf, adata, barplot_fn):
     distdf = distdf.astype(float)
     feature_df = make_feature_df(adata, 'cohort_lineage', ['data_source', 'lineage'])
+    feature_df['Sample_Type'] = feature_df['data_source'].astype(str).map(cohort_types)
     adatavals = set(adata.obs['cohort_lineage'].unique())
     sharedvals = list(adatavals & set(distdf.index))
     feature_df = feature_df.loc[sharedvals]
@@ -314,32 +400,32 @@ def make_heatmap_cohort_lineage(distdf, adata):
     # 2. Define metadata for annotations (e.g., sample groups, feature types)
     type_labels = feature_df['Sample_Type']
     type_grps = feature_df['Sample_Type'].unique()
-    type_colors = dict(zip(type_grps, [mpl.colors.to_hex(c) for c in plt.colormaps['Set3'].colors[:len(type_grps)]]))
+    type_colors = {t: type_palette[t] for t in sorted(type_grps)}
     cohort_grps = feature_df['data_source'].unique()
-    cohort_colors = dict(zip(cohort_grps, [mpl.colors.to_hex(c) for c in plt.colormaps['viridis'].resampled(len(cohort_grps)).colors]))
+    cohort_colors = spectrum(cohort_grps, 'viridis')
     lineage_grps = feature_df['lineage'].unique()
-    lineage_colors = dict(zip(lineage_grps, [mpl.colors.to_hex(c) for c in plt.colormaps['plasma'].resampled(len(lineage_grps)).colors]))
+    lineage_colors = spectrum(lineage_grps, 'plasma')
 
     col_colors_df = feature_df.copy()
     col_colors_df['Sample_Type'] = col_colors_df['Sample_Type'].map(type_colors)
     col_colors_df['data_source'] = col_colors_df['data_source'].map(cohort_colors)
     col_colors_df['lineage'] = col_colors_df['lineage'].map(lineage_colors)
     col_colors_df.drop(columns = ['cohort_lineage'], inplace=True)
+    col_colors_df.rename(columns={'lineage': 'Tissue Origin'}, inplace=True)
 
     colormap = sns.color_palette("Blues")
     g = sns.clustermap(distdf, cmap=colormap, row_cluster = True, col_cluster=True, col_colors = col_colors_df )
+    add_sample_count_row(g, adata.obs['cohort_lineage'].value_counts().reindex(distdf.columns))
     # Column annotation legend
-    handles_types = [Patch(facecolor=type_colors[name]) for name in type_colors]
-    g.fig.legend(handles_types, type_colors.keys(), loc='upper left', bbox_to_anchor=(1, 0.9), title='Sample Type')
-    handles_cohorts = [Patch(facecolor=cohort_colors[name]) for name in cohort_colors]
-    g.fig.legend(handles_cohorts, cohort_colors.keys(), loc='upper left', bbox_to_anchor=(1, 0.7), title='Data Source')
-    handles_lineages = [Patch(facecolor=lineage_colors[name]) for name in lineage_colors]
-    g.fig.legend(handles_lineages, lineage_colors.keys(), loc='upper left', bbox_to_anchor=(1.2, 0.9), title='Lineage')
+    place_legends(g.fig, [(type_colors, 'Sample Type'), (cohort_colors, 'Data Source'), (lineage_colors, 'Tissue Origin')])
 
+    # Samples per data source stacked by lineage, for the data source x lineage groups in the heatmap
+    samples = adata.obs[adata.obs['cohort_lineage'].isin(distdf.index)]
+    make_composition_barplot(samples, 'data_source', 'lineage', lineage_colors, 'Tissue Origin', barplot_fn)
     return(g)
 
 distdf = read_cohort_lineage_distances("median_distances_cohort_lineage.csv")
-g = make_heatmap_cohort_lineage(distdf, adata)
+g = make_heatmap_cohort_lineage(distdf, adata, os.path.join(outdir, 'heatmap_avedist_cohort_lineage_barplot.png'))
 g.savefig(os.path.join(outdir, 'heatmap_avedist_cohort_lineage.png'), dpi=300, bbox_inches='tight')
 
 # The same heatmap for the top_tissues most frequent tissues (the lineages with groups in the most data sources, ties by
@@ -356,28 +442,9 @@ top_groups = [g for g in distdf.index if g in set(top_groups)]
 print("Top tissues: " + ", ".join(top_tissue_names) + "; top data sources: " + ", ".join(top_source_names) +
       "; " + str(len(top_groups)) + " groups")
 if len(top_groups) > 1:
-    g = make_heatmap_cohort_lineage(distdf.loc[top_groups, top_groups], adata)
-    g.savefig(os.path.join(outdir, 'heatmap_avedist_cohort_lineage_top' + str(args.top_tissues) + 'tissues_top' +
-                           str(args.top_sources) + 'sources.png'), dpi=300, bbox_inches='tight')
-
-# tissue="Lung"
-# mygrps = adata.obs[adata.obs['lineage'] == tissue]['cohort_lineage'].unique().tolist()
-# tmpdf = distdf.loc[mygrps, mygrps].copy()
-# plt.figure(figsize=(8,8))
-# sns.set(font_scale=1)
-# g = make_heatmap_cohort_lineage(tmpdf, adata)
-# g.savefig(os.path.join(outdir, 'heatmap_avedist_cohort_lineage_lung.png'), dpi=300, bbox_inches='tight')
-
-# ref = "GTEX_Pituitary"
-# nn=30
-# rank_df = distdf.rank(axis=0, method='average', ascending=True)
-# rank_df.head()
-# closest = rank_df.loc[rank_df[ref] <= nn,:].index
-# tmp_df = distdf.loc[closest, closest].copy()
-# plt.figure(figsize=(8,8))
-# sns.set(font_scale=.8)
-# g = make_heatmap_cohort_lineage(tmp_df, adata)
-# g.savefig(os.path.join(outdir, 'heatmap_avedist_cohort_lineage_GTEX_Pituitary.png'), dpi=300, bbox_inches='tight')
+    top_name = 'heatmap_avedist_cohort_lineage_top' + str(args.top_tissues) + 'tissues_top' + str(args.top_sources) + 'sources'
+    g = make_heatmap_cohort_lineage(distdf.loc[top_groups, top_groups], adata, os.path.join(outdir, top_name + '_barplot.png'))
+    g.savefig(os.path.join(outdir, top_name + '.png'), dpi=300, bbox_inches='tight')
 
 
 # # NN Categorization
