@@ -1,3 +1,10 @@
+12/23/2026
+Slides of results and the pipeline are here: https://pfizer.sharepoint.com/:p:/r/sites/ORU-Rancho-MOBER/Shared%20Documents/General/meeting_slides/OTAv3_alignment_12232026.pptx?d=wec44885d1c74453a82328e8cba18ceb1&csf=1&web=1&e=QvN6Tj
+
+scripts/create_cellixv11_ref_Tempus_job.sh creates 
+
+/data/scbiod/CompBio/scripts/common/util_scripts/qsub_array_for_cmdfile.sh cellixv11_ref_Tempus_jobs_step2.sh -q weekly
+
 12/17/2026
 - Reran all processing with TCGA and TARGET split into two data sources.  Had to add a function to otav3_common.R to select samples based on TCGA or TARGET in sample_ids.  Removed the genemap.rdata file for TCGATarget and ran the following commands: 
 1. Rscript scripts/align_genenames_v2.R > align_genenames_12172026.log 2>&1
