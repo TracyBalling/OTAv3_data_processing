@@ -1,0 +1,158 @@
+data_source	OTAv3_column	raw_value	aligned_value	match	Notes
+	Sample_Type	3D_Organoid	3D organoid	exact	
+	Sample_Type	Organoid	3D organoid	exact	
+	Sample_Type	organoid	3D organoid	exact	
+	Sample_Type	clinical tumor	tissue biopsy	exact	
+	Sample_Type	tissue_biopsy	tissue biopsy	exact	
+	Sample_Type	patient_derived_xenograft	PDX	exact	
+	Sample_Type	Cell Line	cell line	exact	
+	Clinical_PreClinical	cell line	Pre_Clinical	exact	
+	Clinical_PreClinical	organoid	Pre_Clinical	exact	
+	Clinical_PreClinical	PDX	Pre_Clinical	exact	
+	Clinical_PreClinical	CDX	Pre_Clinical	exact	
+	Clinical_PreClinical	Clinical tumor	Clinical	exact	
+	Tissue_Origin	mesothelioma	Pleura	contains	
+	Tissue_Origin	gist	Soft Tissue	contains	
+	Tissue_Origin	cholangio	Biliary Tract	contains	
+	Tissue_Origin	bile duct	Biliary Tract	contains	
+	Tissue_Origin	biliary	Biliary Tract	contains	
+	Tissue_Origin	gallbladder	Biliary Tract	contains	
+	Tissue_Origin	ampull	Ampulla of Vater	contains	
+	Tissue_Origin	colorectal	Bowel	contains	
+	Tissue_Origin	colon	Bowel	contains	
+	Tissue_Origin	rectum	Bowel	contains	
+	Tissue_Origin	appendi	Bowel	contains	
+	Tissue_Origin	bowel	Bowel	contains	
+	Tissue_Origin	breast	Breast	contains	
+	Tissue_Origin	lung	Lung	contains	
+	Tissue_Origin	pancrea	Pancreas	contains	
+	Tissue_Origin	gastric	Esophagus/Stomach	contains	
+	Tissue_Origin	stomach	Esophagus/Stomach	contains	
+	Tissue_Origin	oesophag	Esophagus/Stomach	contains	
+	Tissue_Origin	esophag	Esophagus/Stomach	contains	
+	Tissue_Origin	ovar	Ovary/Fallopian Tube	contains	
+	Tissue_Origin	fallopian	Ovary/Fallopian Tube	contains	
+	Tissue_Origin	uter	Uterus	contains	
+	Tissue_Origin	endometri	Uterus	contains	
+	Tissue_Origin	cervi	Cervix	contains	
+	Tissue_Origin	hair	Skin	exact	
+	Tissue_Origin	head and neck	Head and Neck	contains	
+	Tissue_Origin	liver	Liver	contains	
+	Tissue_Origin	hepato	Liver	contains	
+	Tissue_Origin	bladder	Bladder/Urinary Tract	contains	
+	Tissue_Origin	urothelial	Bladder/Urinary Tract	contains	
+	Tissue_Origin	(^|[^a-z])renal	Kidney	contains	
+	Tissue_Origin	kidney	Kidney	contains	
+	Tissue_Origin	brain	CNS/Brain	contains	
+	Tissue_Origin	glio	CNS/Brain	contains	
+	Tissue_Origin	neuroblastoma	Peripheral Nervous System	contains	
+	Tissue_Origin	prostate	Prostate	contains	
+	Tissue_Origin	skin	Skin	contains	
+	Tissue_Origin	melanoma	Skin	contains	
+	Tissue_Origin	dermatolog	Skin	contains	
+	Tissue_Origin	thyroid	Thyroid	contains	
+	Tissue_Origin	testi	Testis	contains	
+	Tissue_Origin	adrenal	Endocrine	contains	
+	Tissue_Origin	sarcoma	Soft Tissue	contains	
+	Tissue_Origin	vulva	Vulva/Vagina	contains	
+	Tissue_Origin	vagin	Vulva/Vagina	contains	
+	Tissue_Origin	NSCLC	Lung	exact	
+	Tissue_Origin	Acute myeloid leukemia (AML)	Myeloid	exact	
+	Tissue_Origin	Acute lymphoblastic leukemia (ALL)	Lymphoid	exact	
+	Tissue_Origin	Lymphoma	Lymphoid	exact	
+	Tissue_Origin	Mantle cell lymphoma (MCL)	Lymphoid	exact	
+	Tissue_Origin	Myeloma	Lymphoid	exact	
+	Tissue_Origin	SCLC	Lung	exact	
+	Tissue_Origin	Chronic lymphocytic leukemia (CLL)	Lymphoid	exact	
+	Tissue_Origin	Unknown origin	Unknown	exact	
+	Tissue_Origin	Merkel cell	Skin	exact	
+	Tissue_Origin	Perivascular epithelioid cell tumor (PEComa)	Soft Tissue	exact	
+	Tissue_Origin	Adrenocortical carcinoma	Endocrine	exact	
+	Tissue_Origin	Duodenal	Esophagus/Stomach	exact	
+	Tissue_Origin	Neuroendocrine tumor	Neuroendocrine	exact	
+	Tissue_Origin	Adenoid cystic carcinoma	Head and Neck	exact	
+	Tissue_Origin	Thymoma	Thymus	exact	
+	Tissue_Origin	ETANTR	CNS/Brain	exact	
+	Tissue_Origin	Sacrococcygeal teratoma	Embryonal	exact	
+	Tissue_Origin	Myoepithelioma	Soft Tissue	exact	
+	Tissue_Origin	Germ cell	Germ Cell	exact	
+	Tissue_Origin	Sialoblastoma	Head and Neck	exact	
+	Tissue_Origin	Peritoneal carcinoma	Peritoneum	exact	
+	Tissue_Origin	Chordoma	Bone	exact	
+	Tissue_Origin	Medulloblastoma	CNS/Brain	exact	
+	Tissue_Origin	MU-Mixed Mullerian Cancer	Uterus	exact	
+	Tissue_Origin	PE-Peritoneal Cancer	Peritoneum	exact	
+	Tissue_Origin	MC-Metastatic Carcinoma	Unknown	exact	
+	Tissue_Origin	Normal	Unknown	exact	
+	Tissue_Origin	Fibroblast	Skin	exact	
+	Tissue_Origin	Paraganglia	Neuroendocrine	exact	
+	Tissue_Origin	ADC-BC	Breast	exact	
+	Tissue_Origin	mCRC	Bowel	exact	
+	Tissue_Origin	mCRPC	Prostate	exact	
+	Tissue_Origin	mNSCLC	Lung	exact	
+	Tissue_Origin	Urinary Tract cancer	Bladder/Urinary Tract	exact	
+	Tissue_Origin	ADC-UT	Bladder/Urinary Tract	exact	
+	Tissue_Origin	mBC	Breast	exact	
+	Tissue_Origin	Rectal Adenocarcinoma	Bowel	exact	
+	Tissue_Origin	hematologic	Blood	contains	
+	Tissue_Origin	ENDOCRINE (EN)	Endocrine	exact	
+	Tissue_Origin	headneck	Head and Neck	contains	
+	Tissue_Origin	other	Unknown	exact	
+	Tissue_Origin	Non-Cancerous	Unknown	exact	
+	Tissue_Origin	Rectal	Bowel	exact	
+	Tissue_Origin	BR	Breast	exact	
+	Tissue_Origin	BR-PILOT	Breast	exact	
+	Tissue_Origin	OV	Ovary/Fallopian Tube	exact	
+	Tissue_Origin	HN	Head and Neck	exact	
+	Tissue_Origin	BN	CNS/Brain	exact	
+	Tissue_Origin	CR	Bowel	exact	
+	Tissue_Origin	HM	Blood	exact	
+	Tissue_Origin	PR	Pancreas	exact	
+	Tumor_Normal	Non-Cancerous	Immortalised Normal	exact	
+DMC26Q3 cell line	Tumor_Normal	Non-Cancerous	Immortalised Normal	exact	
+DMC26Q3 cell line	Tumor_Normal	^(?!(non-cancerous|immortalised normal)$).+$	Tumor	contains	
+DMC26Q3 organoid	Tumor_Normal	Non-Cancerous	Immortalised Normal	exact	
+DMC26Q3 organoid	Tumor_Normal	^(?!(non-cancerous|immortalised normal)$).+$	Tumor	contains	
+	Sex	f	Female	exact	
+	Sex	female	Female	exact	
+	Sex	m	Male	exact	
+	Sex	male	Male	exact	
+	Primary_Metastatic	recurr	Recurrent	contains	
+	Primary_Metastatic	metasta	Metastatic	contains	
+	Primary_Metastatic	primary	Primary	contains	
+XenoSTART	Cancer_Type	AM	Ampullary	exact	
+XenoSTART	Cancer_Type	BD	Bile duct	exact	
+XenoSTART	Cancer_Type	BL	Bladder	exact	
+XenoSTART	Cancer_Type	BN	Brain	exact	
+XenoSTART	Cancer_Type	BR	Breast	exact	
+XenoSTART	Cancer_Type	BR-PILOT	Breast	exact	
+XenoSTART	Cancer_Type	CR	Colorectal	exact	
+XenoSTART	Cancer_Type	CV	Cervical	exact	
+XenoSTART	Cancer_Type	DM	Dermatologic	exact	
+XenoSTART	Cancer_Type	ML	Dermatologic	exact	
+XenoSTART	Cancer_Type	EN	Endocrine	exact	
+XenoSTART	Cancer_Type	ES	Esophageal	exact	
+XenoSTART	Cancer_Type	GI	Gastric	exact	
+XenoSTART	Cancer_Type	HM	Hematologic	exact	
+	Cancer_Type	headneck	Head and Neck	contains	
+XenoSTART	Cancer_Type	HN	Head and Neck	exact	
+XenoSTART	Cancer_Type	LU	Lung	exact	
+XenoSTART	Cancer_Type	LV	Liver	exact	
+XenoSTART	Cancer_Type	OV	Ovary	exact	
+XenoSTART	Cancer_Type	PN	Pancreas	exact	
+XenoSTART	Cancer_Type	PR	Pancreas	exact	"PR is not listed as a key anywhere in the XenoSTART metadata tables, but it is the prefix for one sample_id.  I have assigned it to be Pancreas under the assumption that it should be PN rather than PR. "
+XenoSTART	Cancer_Type	RN	Renal	exact	
+XenoSTART	Cancer_Type	KD	Renal	exact	
+XenoSTART	Cancer_Type	SA	Sarcoma	exact	
+XenoSTART	Cancer_Type	SB	Small bowel	exact	
+XenoSTART	Cancer_Type	UT	Uterine	exact	
+XenoSTART	Cancer_Type	VU	Vulva	exact	
+HerranzOrs2026_Organoid_RNAseq	Primary_Metastatic	Yes	Metastatic	exact	
+HerranzOrs2026_Organoid_RNAseq	Primary_Metastatic	No	Primary	exact	
+	Sample_Type	cell_line	cell line	exact	
+	Sample_Type	CDX|Tumor	CDX	exact	
+	Sample_Type	CDX|Cell_line	CDX	exact	
+	Sample_Type	PDX|Tumor	PDX	exact	
+	Sample_Type	PDX|Organoid	PDX	exact	
+	Sample_Type	Human|Cell_line	cell line	exact	
+	Sample_Type	Human|Tumor	tissue biopsy	exact	
