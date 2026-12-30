@@ -2,19 +2,19 @@
 # Lists the docker jobs run by submit_Cellixv11_ref_Tempus_all.sh, one file per step in out_dir:
 #   cellixv11_ref_Tempus_jobs_step1.sh  DMC26Q3 cell line -> Tempus (prep, Cellix, removal of the combined_qn Rdata input,
 #                                       post_cellixv11_process.R)
-#   cellixv11_ref_Tempus_jobs_step3.sh  every other data source, and TCGA + GTEX together (TCGA_GTEX; GTEX is never run
+#   cellixv11_ref_Tempus_jobs_step2.sh  every other data source, and TCGA + GTEX together (TCGA_GTEX; GTEX is never run
 #                                       alone; its post-processed output is GTEX_corrected.Rdata, with only the GTEX samples)
 #                                       -> reference [Tempus + the corrected DMC26Q3 cell line of Step 1], both labeled Tempus
 #                                       (prep, Cellix, removal of the combined_qn Rdata input, post_cellixv11_process.R)
-# Each Step 1 or 3 job gives its Cellix outputs to the user (a docker chown, since Cellix writes them as root).
-# The last command of a Step 1 or 3 job runs post_cellixv11_process.R (with the R of the host, the cellix image has
+# Each Step 1 or 2 job gives its Cellix outputs to the user (a docker chown, since Cellix writes them as root).
+# The last command of a Step 1 or 2 job runs post_cellixv11_process.R (with the R of the host, the cellix image has
 # no data.table) to write <prefix>_corrected.Rdata next to the <prefix>.corrected.csv.
 # Each job is a single line (its commands joined with &&) and the files have no comments or empty lines, so the jobs
-# can be run one per line. Jobs within a step are independent; Step 3 needs the output of Step 1.
+# Jobs within a step are independent; Step 2 needs the output of Step 1.
 # Data sources (and steps) whose output already exists are not listed as jobs but written to
 # cellixv11_ref_Tempus_jobs_skipped.txt (one "<name><tab><reason>" per line).
 # Unlike the submit script, the jobs do not append to cellixv11_run_options.tsv or log to cellixv11/proj_Tempus/logs.
-# Instead cellixv11_ref_Tempus_jobs_table.tsv lists the inputs, outputs and options of each Cellix run (Step 1 and 3 job)
+# Instead cellixv11_ref_Tempus_jobs_table.tsv lists the inputs, outputs and options of each Cellix run (Step 1 and 2 job)
 # with the columns of the submit script's cellixv11_run_options.tsv, except the sample and gene counts and the status,
 # which are only known after a run (they are in <prefix>.input_info.tsv in inputs/<green|red>). Its last two columns are
 # the cohorts and output name given to the post-processing step (empty: all samples, <prefix>_corrected.Rdata).

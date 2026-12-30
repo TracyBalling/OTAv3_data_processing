@@ -1,3 +1,7 @@
+12/30/2026
+Latest slides for this project are at: https://pfizer.sharepoint.com/:p:/r/sites/ORU-Rancho-MOBER/Shared%20Documents/General/meeting_slides/OTAv3_alignment_12302026.pptx?d=w46f85746bb784ceba7dc0a320c1130ad&csf=1&web=1&e=N5Gj47
+Repo is at: https://github.com/TracyBalling/OTAv3_data_processing
+
 12/29/2026
 Reran CPTAC, GTEX and TCGA alignment to Tempus using updated create_cellixv11_ref_Tempus_jobs.sh which use only Tumor samples for MNN subset when running cellix.  Also reran the prep_cellixv11_input.R on every data source in order to keep a record of how many genes are filtered out because of missing values.  
 The steps for generating OTAv3_proj_Tempus_green_inter.h5ad are the following: 
@@ -15,7 +19,7 @@ Then run these scripts using qsub with the following commands.  You must wait fo
 
 To combine the .Rdata files created by the above pipeline, do the following: 
 > BASEDIR=/LJ/CompBio2/work/ballit03/OTAv3_data
-> docker run --rm --entrypoint "" --user $(id -u):$(id -g) -e HOME=/tmp -v $BASEDIR:/data -w /data combine_h5ad_ballit03 python3 scripts/combine_rdata_to_h5ad.py --expr_dir cellixv11/proj_Tempus/ --expr_suffix corrected --metadata_file OTAv3_metadata/summary/OTAv3_meta.tsv --outfile cellixv11/proj_Tempus/OTAv3_proj_Tempus_green_inter.h5ad --privacy green --genes intersection --nan_to_zero
+> docker run --rm --entrypoint "" --user $(id -u):$(id -g) -e HOME=/tmp -v $BASEDIR:/data -w /data combine_h5ad_ballit03 python3 scripts/combine_rdata_to_h5ad.py --expr_dir cellixv11/proj_Tempus/output --expr_suffix corrected --metadata_file OTAv3_metadata/summary_files/OTAv3_meta.tsv --outfile cellixv11/proj_Tempus/OTAv3_proj_Tempus_green_inter.h5ad --privacy green --genes intersection --nan_to_zero
 
 12/23/2026
 Slides of results and the pipeline are here: https://pfizer.sharepoint.com/:p:/r/sites/ORU-Rancho-MOBER/Shared%20Documents/General/meeting_slides/OTAv3_alignment_12232026.pptx?d=wec44885d1c74453a82328e8cba18ceb1&csf=1&web=1&e=QvN6Tj
