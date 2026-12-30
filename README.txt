@@ -1,3 +1,22 @@
+12/29/2026
+Reran CPTAC, GTEX and TCGA alignment to Tempus using updated create_cellixv11_ref_Tempus_jobs.sh which use only Tumor samples for MNN subset when running cellix.  Also reran the prep_cellixv11_input.R on every data source in order to keep a record of how many genes are filtered out because of missing values.  
+The steps for generating OTAv3_proj_Tempus_green_inter.h5ad are the following: 
+
+> cd cellixv11
+> ../scripts/create_cellixv11_ref_Tempus_jobs.sh <- this creates the two jobs lists and files below: 
+  1. cellixv11_ref_Tempus_jobs_step1.sh <- contains one job for projecting DMC26Q1_cell_line to Tempus
+  2. cellixv11_ref_Tempus_jobs_step2.sh <- contains 20 jobs, one for aligned each of the other data sources to Tempus
+  3. cellixv11_ref_Tempus_jobs_skipped.txt <- contains a list of data sources that were skipped because their output already exists
+  4. cellixv11_ref_Tempus_jobs_table.tsv <- contains a list of all the jobs and the options used in running Cellix
+
+Then run these scripts using qsub with the following commands.  You must wait for cellixv11_ref_Tempus_jobs_step1.sh to be finished before you can run any of the step2 jobs. 
+> /data/scbiod/CompBio/scripts/common/util_scripts/qsub_array_for_cmdfile.sh cellixv11_ref_Tempus_jobs_step1.sh -q weekly -l mem=20G -l nodes=1:ppn=12
+> /data/scbiod/CompBio/scripts/common/util_scripts/qsub_array_for_cmdfile.sh cellixv11_ref_Tempus_jobs_step2.sh -q weekly -l mem=20G -l nodes=1:ppn=12
+
+To combine the .Rdata files created by the above pipeline, do the following: 
+> BASEDIR=/LJ/CompBio2/work/ballit03/OTAv3_data
+> docker run --rm --entrypoint "" --user $(id -u):$(id -g) -e HOME=/tmp -v $BASEDIR:/data -w /data combine_h5ad_ballit03 python3 scripts/combine_rdata_to_h5ad.py --expr_dir cellixv11/proj_Tempus/ --expr_suffix corrected --metadata_file OTAv3_metadata/summary/OTAv3_meta.tsv --outfile cellixv11/proj_Tempus/OTAv3_proj_Tempus_green_inter.h5ad --privacy green --genes intersection --nan_to_zero
+
 12/23/2026
 Slides of results and the pipeline are here: https://pfizer.sharepoint.com/:p:/r/sites/ORU-Rancho-MOBER/Shared%20Documents/General/meeting_slides/OTAv3_alignment_12232026.pptx?d=wec44885d1c74453a82328e8cba18ceb1&csf=1&web=1&e=QvN6Tj
 

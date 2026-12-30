@@ -5,7 +5,8 @@
 #
 # Cellix wants combined_qn (genes x samples) and an annotation csv (index sample_id) with a "cohort" column,
 # so this writes <out_prefix>.Rdata (combined_qn) and <out_prefix>.annotation.csv, restricted to the genes
-# shared by all the samples, plus <out_prefix>.input_info.tsv (sample and gene counts).
+# shared by all the samples, plus <out_prefix>.input_info.tsv (sample and gene counts, and the genes and samples
+# affected by missing values).
 #
 # Usage: Rscript prep_cellixv11_input.R mode=<mode> data_dir=<dir> meta_file=<file> <other arguments>
 # Every argument is written name=value (no spaces around "="). The modes and their arguments:
@@ -81,30 +82,36 @@ file_path <- sub("=[^=]*$", "", items)
 file_label <- ifelse(grepl("=", items, fixed = TRUE), sub("^.*=", "", items), NA_character_)
 if (!length(items)) stop("no files")
 
-s <- lapply(seq_along(file_path), function(k) {
-  x <- load_source(file_path[k])
-  x$annot$cohort <- if (!is.na(file_label[k])) file_label[k] else if (!is.null(ref_label)) ref_label else x$annot$Data_Source
-  x
+sources <- lapply(seq_along(file_path), function(k) {
+  source_data <- load_source(file_path[k])
+  source_data$annot$cohort <- if (!is.na(file_label[k])) file_label[k] else if (!is.null(ref_label)) ref_label else source_data$annot$Data_Source
+  source_data
 })
 # A sample already in an earlier file is the same sample: the first file wins
 seen <- character(0)
-n_dropped <- 0
-for (k in seq_along(s)) {
-  dup <- s[[k]]$annot$sample_id %in% seen
-  n_dropped <- n_dropped + sum(dup)
-  s[[k]]$mat <- s[[k]]$mat[, !dup, drop = FALSE]
-  s[[k]]$annot <- s[[k]]$annot[!dup, ]
-  seen <- c(seen, s[[k]]$annot$sample_id)
+n_samp_dropped <- 0
+for (k in seq_along(sources)) {
+  dup <- sources[[k]]$annot$sample_id %in% seen
+  n_samp_dropped <- n_samp_dropped + sum(dup)
+  sources[[k]]$mat <- sources[[k]]$mat[, !dup, drop = FALSE]
+  sources[[k]]$annot <- sources[[k]]$annot[!dup, ]
+  seen <- c(seen, sources[[k]]$annot$sample_id)
 }
-genes <- Reduce(intersect, lapply(s, function(x) rownames(x$mat)))
-n_shared <- length(genes)
+shared_genes <- Reduce(intersect, lapply(sources, function(source_data) rownames(source_data$mat)))
+n_gn_shared <- length(shared_genes)
+# samples with a missing value in any shared gene (they are kept; the genes with missing values are dropped)
+n_samp_with_missing <- sum(vapply(sources, function(source_data)
+  sum(colSums(is.na(source_data$mat[shared_genes, , drop = FALSE])) > 0), integer(1)))
 # some sources have blank cells (Champions PDX: ~2200 genes blank in a block of samples); Cellix rejects NaNs,
 # so keep only the genes with a value in every sample
-for (x in s) genes <- genes[complete.cases(x$mat[genes, , drop = FALSE])]
-cat("dropped", n_shared - length(genes), "of", n_shared, "shared genes with missing values;",
-    n_dropped, "samples dropped (already in an earlier file)\n")
-combined_qn <- do.call(cbind, lapply(s, function(x) x$mat[genes, , drop = FALSE]))
-annot <- do.call(rbind, lapply(s, `[[`, "annot"))
+genes <- shared_genes
+for (source_data in sources) genes <- genes[complete.cases(source_data$mat[genes, , drop = FALSE])]
+n_gn_missing <- n_gn_shared - length(genes)
+cat("dropped", n_gn_missing, "of", n_gn_shared, "shared genes with missing values;",
+    n_samp_with_missing, "samples with missing values in the shared genes;",
+    n_samp_dropped, "samples dropped (already in an earlier file)\n")
+combined_qn <- do.call(cbind, lapply(sources, function(source_data) source_data$mat[genes, , drop = FALSE]))
+annot <- do.call(rbind, lapply(sources, `[[`, "annot"))
 
 stopifnot(identical(colnames(combined_qn), annot$sample_id))
 rownames(annot) <- annot$sample_id
@@ -112,6 +119,8 @@ rownames(annot) <- annot$sample_id
 combined_qn <- as.data.frame(combined_qn)
 save(combined_qn, file = paste0(out_prefix, ".Rdata"))
 write.csv(annot[, names(annot) != "sample_id"], paste0(out_prefix, ".annotation.csv"), quote = TRUE)
-write.table(data.frame(n_samples = ncol(combined_qn), n_dup_dropped = n_dropped, n_genes = nrow(combined_qn)),
+write.table(data.frame(n_samples = ncol(combined_qn), n_samp_dropped = n_samp_dropped, n_gn_shared = n_gn_shared,
+                       n_gn_missing = n_gn_missing, n_samp_with_missing = n_samp_with_missing,
+                       n_genes = nrow(combined_qn)),
             paste0(out_prefix, ".input_info.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
 cat("wrote", out_prefix, ":", ncol(combined_qn), "samples,", nrow(combined_qn), "genes\n")
